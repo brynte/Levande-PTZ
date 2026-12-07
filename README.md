@@ -134,6 +134,16 @@ The port, and whether other computers may connect, are under **Settings**. See t
 
 ---
 
+## 📺 Video to controller
+
+PTZ Pilot can send the picture from a capture card, such as an **Elgato Cam Link 4K**, to a controller with a screen, so the operator sees what they frame. Turn it on under **Settings → Video to controller**, pick the device, size, frame rate and bitrate, and open the address it shows, `rtsp://<this computer>:8554/live`, in an RTSP player such as VLC on the controller (a DJI RC Pro, a tablet).
+
+- The picture is encoded as H.264 in the Mac's hardware encoder and served over RTP, by UDP or within the RTSP connection (TCP). A key frame every second lets a player join or recover quickly.
+- The controller has to be on a network that reaches this computer, e.g. over Wi-Fi.
+- macOS asks for **Camera** access the first time. Run from source, the permission belongs to Electron or whatever launched it: start it with `open -n node_modules/electron/dist/Electron.app --args "$PWD"` if the launching app can't be given it.
+
+---
+
 ## 🛟 Safety
 
 - A camera stops within **250 ms** of its controller going quiet: unplugged, out of range or asleep.

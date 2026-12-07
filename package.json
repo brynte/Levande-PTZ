@@ -97,6 +97,7 @@
 			"identity": "Joseph Adams (R2PY2DC3A4)",
 			"extendInfo": {
 				"NSApplicationSupportsSecureRestorableState": true,
+				"NSCameraUsageDescription": "PTZ Pilot reads your capture card (such as a Cam Link 4K) to stream its picture to a controller with a screen.",
 				"electronTeamId": "R2PY2DC3A4"
 			},
 			"hardenedRuntime": true,

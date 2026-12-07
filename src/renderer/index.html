@@ -254,6 +254,40 @@
 					</form>
 					<p id="api-detail" class="muted"></p>
 				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Video to controller</h1>
+						<span id="video-status" class="pill"></span>
+					</div>
+					<p class="muted">
+						The picture from a capture card, such as an Elgato Cam Link 4K, as an RTSP stream: open it on a controller
+						with a screen (a DJI RC Pro, a tablet) in an RTSP player such as VLC. The controller has to be on a network
+						that reaches this computer.
+					</p>
+					<form id="video-form" class="form-grid">
+						<label class="check"><input type="checkbox" name="enabled" /> Enabled</label>
+						<label
+							>Capture device
+							<select name="device"></select
+						></label>
+						<label
+							>Size
+							<select name="size"></select
+						></label>
+						<label
+							>Frame rate
+							<select name="fps"></select
+						></label>
+						<label>Bitrate (Mbit/s) <input name="bitrate" type="number" min="0.5" max="20" step="0.5" /></label>
+						<label>RTSP port <input name="port" type="number" min="1024" max="65535" /></label>
+						<div class="form-actions">
+							<button type="submit" class="button">Save</button>
+						</div>
+					</form>
+					<p id="video-detail" class="muted"></p>
+					<ul id="video-urls" class="url-list"></ul>
+				</section>
 			</div>
 
 			<div id="empty-view" class="empty-view" hidden>

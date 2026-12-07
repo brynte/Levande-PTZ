@@ -23,6 +23,8 @@ import { createTray, DEVELOPER_URL, type TrayHandle } from './tray.js'
 import { ApiServer } from './api.js'
 import { discover } from './onvif/discovery.js'
 import { Updater } from './updater.js'
+import { VideoService } from './video/service.js'
+import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 
 // Lets a test run use its own settings instead of the real ones
 if (process.env.PTZ_PILOT_USER_DATA) app.setPath('userData', process.env.PTZ_PILOT_USER_DATA)
@@ -34,6 +36,7 @@ const execFileAsync = promisify(execFile)
 
 let engine: Engine | undefined
 let api: ApiServer | undefined
+let video: VideoService | undefined
 let window: BrowserWindow | undefined
 /** Who the engine thinks is moving a camera when it's the window's own controls */
 const WINDOW_MOTION = 'window:'
@@ -189,7 +192,7 @@ function editController(e: Engine, id: string, change: (c: Settings['controllers
 	})
 }
 
-function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer): void {
+function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, videoService: VideoService): void {
 	ipcMain.handle('init', () => ({
 		settings: e.settings,
 		state: e.state,
@@ -200,6 +203,9 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer): 
 		layouts: LAYOUTS,
 		version: app.getVersion(),
 		apiStatus: apiServer.status,
+		videoStatus: videoService.status,
+		videoSizes: VIDEO_SIZES,
+		videoRates: VIDEO_RATES,
 	}))
 
 	ipcMain.handle('api:save', (_event, config: Partial<Settings['api']>) =>
@@ -208,6 +214,13 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer): 
 		}),
 	)
 	apiServer.on('status', (status) => send('api-status', status))
+
+	ipcMain.handle('video:save', (_event, config: Partial<Settings['video']>) =>
+		e.updateSettings((s) => {
+			s.video = { ...s.video, ...config }
+		}),
+	)
+	videoService.on('status', (status) => send('video-status', status))
 
 	// --- Cameras
 	ipcMain.handle('camera:add', (_event, partial: Partial<CameraConfig>) =>
@@ -296,6 +309,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer): 
 	e.on('settings', (settings) => {
 		send('settings', settings)
 		tray?.update(settings, e.state)
+		void videoService.apply(settings.video)
 	})
 }
 
@@ -316,9 +330,11 @@ app.whenReady().then(() => {
 
 	engine = new Engine(new SettingsStore(app.getPath('userData')), [new DjiSource(), hid, gamepads])
 	api = new ApiServer(engine, app.getVersion())
-	registerIpc(engine, gamepads, api)
+	video = new VideoService()
+	registerIpc(engine, gamepads, api, video)
 	engine.start()
 	api.start()
+	void video.apply(engine.settings.video)
 
 	app.setAboutPanelOptions({
 		applicationName: 'PTZ Pilot',
@@ -364,7 +380,8 @@ app.on('before-quit', (event) => {
 	e.removeAllListeners()
 	api?.removeAllListeners()
 	// However shutdown goes, don't let it keep the app from quitting
-	const stopping = Promise.allSettled([api?.stop(), e.stop()])
+	video?.removeAllListeners()
+	const stopping = Promise.allSettled([api?.stop(), e.stop(), video?.stop()])
 	void Promise.race([stopping, new Promise((resolve) => setTimeout(resolve, 2000))]).finally(() => {
 		tray?.destroy()
 		tray = undefined

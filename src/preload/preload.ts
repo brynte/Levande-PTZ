@@ -24,11 +24,15 @@ const api = {
 	forgetController: (id: string) => ipcRenderer.invoke('controller:forget', id),
 
 	saveApi: (config: unknown) => ipcRenderer.invoke('api:save', config),
+	saveVideo: (config: unknown) => ipcRenderer.invoke('video:save', config),
 
 	/** Fire-and-forget, many times a second */
 	sendGamepads: (pads: unknown) => ipcRenderer.send('gamepads', pads),
 
-	on: (channel: 'state' | 'settings' | 'api-status' | 'camera-action', listener: (payload: unknown) => void) => {
+	on: (
+		channel: 'state' | 'settings' | 'api-status' | 'video-status' | 'camera-action',
+		listener: (payload: unknown) => void,
+	) => {
 		const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload)
 		ipcRenderer.on(channel, wrapped)
 		return () => ipcRenderer.off(channel, wrapped)

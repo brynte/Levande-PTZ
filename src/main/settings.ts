@@ -35,9 +35,55 @@ export interface ApiSettings {
 
 export const DEFAULT_API: ApiSettings = { enabled: true, port: 8765, allowRemote: false }
 
+/** Picture from a capture card, served over RTSP for a controller with a screen to watch */
+export interface VideoSettings {
+	enabled: boolean
+	/** The capture device by name, as the system lists it, e.g. "Cam Link 4K". Empty = the first one. */
+	device: string
+	width: number
+	height: number
+	fps: number
+	/** Megabits per second */
+	bitrate: number
+	port: number
+}
+
+export const VIDEO_SIZES = [
+	{ width: 640, height: 360 },
+	{ width: 960, height: 540 },
+	{ width: 1280, height: 720 },
+	{ width: 1920, height: 1080 },
+] as const
+export const VIDEO_RATES = [25, 30, 50, 60] as const
+
+export const DEFAULT_VIDEO: VideoSettings = {
+	enabled: false,
+	device: '',
+	width: 1280,
+	height: 720,
+	fps: 30,
+	bitrate: 4,
+	port: 8554,
+}
+
+export function sanitiseVideo(raw: Partial<VideoSettings> | undefined): VideoSettings {
+	const v = raw ?? {}
+	const size = VIDEO_SIZES.find((s) => s.width === v.width && s.height === v.height) ?? DEFAULT_VIDEO
+	return {
+		enabled: typeof v.enabled === 'boolean' ? v.enabled : DEFAULT_VIDEO.enabled,
+		device: str(v.device, DEFAULT_VIDEO.device),
+		width: size.width,
+		height: size.height,
+		fps: VIDEO_RATES.includes(v.fps as (typeof VIDEO_RATES)[number]) ? v.fps! : DEFAULT_VIDEO.fps,
+		bitrate: num(v.bitrate, DEFAULT_VIDEO.bitrate, 0.5, 20),
+		port: Math.round(num(v.port, DEFAULT_VIDEO.port, 1024, 65535)),
+	}
+}
+
 export interface Settings {
 	/** The WebSocket API, for Companion and other remote control */
 	api: ApiSettings
+	video: VideoSettings
 	cameras: CameraConfig[]
 	/** The camera the window is showing, and the one on-screen presets act on */
 	activeCameraId: string | undefined
@@ -222,6 +268,7 @@ export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown })
 			port: Math.round(num(api.port, DEFAULT_API.port, 1024, 65535)),
 			allowRemote: typeof api.allowRemote === 'boolean' ? api.allowRemote : DEFAULT_API.allowRemote,
 		},
+		video: sanitiseVideo(raw.video),
 		cameras,
 		activeCameraId: raw.activeCameraId && cameraIds.has(raw.activeCameraId) ? raw.activeCameraId : cameras[0]?.id,
 		controllers,

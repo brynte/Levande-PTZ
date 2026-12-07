@@ -665,3 +665,16 @@ code {
 	padding: 1px 5px;
 	border-radius: 4px;
 }
+
+.url-list {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.url-list code {
+	font-size: 13px;
+	user-select: all;
+}

@@ -6,6 +6,7 @@ import type { KindInfo, Protocol } from '../main/visca/transports.js'
 import type { AxisMapping, ButtonAction, Layout, MotionChannel } from '../main/mapping.js'
 import type { ControllerKind } from '../main/controllers/types.js'
 import type { ApiStatus } from '../main/api.js'
+import type { VideoStatus } from '../main/video/service.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
 
 declare global {
@@ -38,6 +39,9 @@ interface InitData {
 	layouts: Record<ControllerKind, Record<string, Layout>>
 	version: string
 	apiStatus: ApiStatus
+	videoStatus: VideoStatus
+	videoSizes: { width: number; height: number }[]
+	videoRates: number[]
 }
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -52,6 +56,9 @@ let layouts: InitData['layouts']
 
 type Selection = { type: 'camera'; id: string } | { type: 'controller'; id: string } | { type: 'settings' } | undefined
 let apiStatus: ApiStatus
+let videoStatus: VideoStatus
+let videoSizes: InitData['videoSizes'] = []
+let videoRates: number[] = []
 let selection: Selection
 
 const activeCamera = (): CameraConfig | undefined => settings.cameras.find((c) => c.id === settings.activeCameraId)
@@ -856,6 +863,8 @@ function renderSettingsView(): void {
 		apiField('allowRemote').checked = settings.api.allowRemote
 	}
 	renderApiStatus()
+	renderVideoForm()
+	renderVideoStatus()
 }
 
 function renderApiStatus(): void {
@@ -880,6 +889,106 @@ function setupSettingsView(): void {
 			allowRemote: apiField('allowRemote').checked,
 		})
 	})
+}
+
+// --- Video to controller ----------------------------------------------------------
+
+const videoForm = $<HTMLFormElement>('#video-form')
+const videoField = <T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement>(name: string) =>
+	videoForm.elements.namedItem(name) as T
+let videoFormSource = ''
+/** Capture devices the window can see itself, for when the capture isn't running */
+let localDevices: string[] = []
+
+function option(value: string, label: string): HTMLOptionElement {
+	const o = document.createElement('option')
+	o.value = value
+	o.textContent = label
+	return o
+}
+
+function videoDevices(): string[] {
+	const names = new Set([...(videoStatus.capture.devices ?? []), ...localDevices])
+	if (settings.video.device) names.add(settings.video.device)
+	return [...names]
+}
+
+function renderVideoForm(force = false): void {
+	const v = settings.video
+	const source = JSON.stringify([v, videoDevices()])
+	if (source === videoFormSource && !force) return
+	videoFormSource = source
+	videoField('enabled').checked = v.enabled
+	videoField<HTMLSelectElement>('device').replaceChildren(
+		option('', 'First capture card'),
+		...videoDevices().map((d) => option(d, d)),
+	)
+	videoField<HTMLSelectElement>('device').value = v.device
+	videoField<HTMLSelectElement>('size').replaceChildren(
+		...videoSizes.map((s) => option(`${s.width}x${s.height}`, `${s.width} × ${s.height}`)),
+	)
+	videoField<HTMLSelectElement>('size').value = `${v.width}x${v.height}`
+	videoField<HTMLSelectElement>('fps').replaceChildren(...videoRates.map((r) => option(String(r), `${r} fps`)))
+	videoField<HTMLSelectElement>('fps').value = String(v.fps)
+	videoField('bitrate').value = String(v.bitrate)
+	videoField('port').value = String(v.port)
+}
+
+function renderVideoStatus(): void {
+	const { capture, server } = videoStatus
+	const pill = $('#video-status')
+	if (!settings.video.enabled) setPill(pill, '', 'Off')
+	else if (server.error) setPill(pill, 'bad', server.error)
+	else if (capture.state === 'error') setPill(pill, 'bad', 'Capture failed')
+	else if (capture.state === 'running')
+		setPill(pill, 'good', `${server.clients} ${server.clients === 1 ? 'viewer' : 'viewers'}`)
+	else setPill(pill, 'warn', 'Starting…')
+
+	const detail: string[] = []
+	if (settings.video.enabled && capture.state === 'running' && capture.device)
+		detail.push(`${capture.device}: ${capture.width} × ${capture.height}, ${capture.fps ?? 0} fps`)
+	if (settings.video.enabled && capture.error) detail.push(capture.error)
+	if (settings.video.enabled && server.listening) detail.push('Open one of these in the player:')
+	$('#video-detail').textContent = detail.join('. ')
+
+	const urls = settings.video.enabled && server.listening ? server.urls : []
+	$('#video-urls').replaceChildren(
+		...urls.map((url) => {
+			const li = document.createElement('li')
+			const code = document.createElement('code')
+			code.textContent = url
+			li.append(code)
+			return li
+		}),
+	)
+}
+
+async function findLocalDevices(): Promise<void> {
+	try {
+		const all = await navigator.mediaDevices.enumerateDevices()
+		localDevices = all.filter((d) => d.kind === 'videoinput' && d.label).map((d) => d.label)
+	} catch {
+		localDevices = []
+	}
+	if (selection?.type === 'settings') renderVideoForm()
+}
+
+function setupVideoForm(): void {
+	videoForm.addEventListener('submit', (e) => {
+		e.preventDefault()
+		const [width, height] = videoField<HTMLSelectElement>('size').value.split('x').map(Number)
+		void api.saveVideo({
+			enabled: videoField('enabled').checked,
+			device: videoField<HTMLSelectElement>('device').value,
+			width,
+			height,
+			fps: Number(videoField<HTMLSelectElement>('fps').value),
+			bitrate: Number(videoField('bitrate').value),
+			port: Number(videoField('port').value),
+		})
+	})
+	navigator.mediaDevices?.addEventListener('devicechange', () => void findLocalDevices())
+	void findLocalDevices()
 }
 
 // --- Wiring ----------------------------------------------------------------------
@@ -943,11 +1052,15 @@ async function main(): Promise<void> {
 	kinds = init.kinds
 	layouts = init.layouts
 	apiStatus = init.apiStatus
+	videoStatus = init.videoStatus
+	videoSizes = init.videoSizes
+	videoRates = init.videoRates
 	$('#version').textContent = `v${init.version}`
 
 	setupCameraForm()
 	setupControllerView()
 	setupSettingsView()
+	setupVideoForm()
 	setupActions()
 	setupMoveControls()
 	renderPresets()
@@ -957,6 +1070,14 @@ async function main(): Promise<void> {
 	api.on('api-status', (payload) => {
 		apiStatus = payload as ApiStatus
 		if (selection?.type === 'settings') renderApiStatus()
+	})
+
+	api.on('video-status', (payload) => {
+		videoStatus = payload as VideoStatus
+		if (selection?.type === 'settings') {
+			renderVideoForm()
+			renderVideoStatus()
+		}
 	})
 
 	api.on('camera-action', (payload) => {
