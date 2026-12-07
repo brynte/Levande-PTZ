@@ -1,12 +1,17 @@
 /**
- * DJI drone remote controllers, read over their USB serial port. Shares its protocol handling with
- * the Companion surface module (companion-surface-dji-controller).
+ * DJI drone remote controllers, read over their USB-C port. Shares its protocol handling with the
+ * Companion surface module (companion-surface-dji-controller).
  *
- * Only the sticks and gimbal wheel are available this way: the controller reports its buttons to
- * the DJI Fly app over the phone connection, not over this port.
+ * The RC-N1 shows that port as a USB serial device. The RC Pro, an Android device with a screen,
+ * shows a vendor bulk interface ("BULK Interface", class ff/43/01) beside MTP and ADB instead; both
+ * answer the same DUML requests.
+ *
+ * Only the sticks and gimbal wheels are available this way: the controller reports its buttons to
+ * the DJI app, not over this port.
  */
 import { EventEmitter } from 'node:events'
 import { SerialPort } from 'serialport'
+import { getDeviceList, type Device, type InEndpoint, type Interface, type OutEndpoint } from 'usb'
 import { DumlParser, encodeFrame, type DumlFrame } from './duml.js'
 import type { ControlDescriptor, ControllerInfo, ControllerSource, ControllerSourceEvents } from './types.js'
 
@@ -14,18 +19,61 @@ interface DjiProduct {
 	vendorId: number
 	productId: number
 	name: string
+	transport: 'serial' | 'usb'
+	axes: ControlDescriptor[]
+	/** Where each axis sits in the channel reply: slot n's u16 LE starts at `offset + 3 n` */
+	layout: ChannelLayout
 }
 
-export const DJI_PRODUCTS: DjiProduct[] = [{ vendorId: 0x2ca3, productId: 0x1020, name: 'DJI RC-N1' }]
-export const DJI_VENDOR_ID = 0x2ca3
+export interface ChannelLayout {
+	offset: number
+	slots: Record<string, number>
+}
 
-export const DJI_AXES: ControlDescriptor[] = [
+const STICK_AXES: ControlDescriptor[] = [
 	{ id: 'leftX', label: 'Left stick ↔' },
 	{ id: 'leftY', label: 'Left stick ↕' },
 	{ id: 'rightX', label: 'Right stick ↔' },
 	{ id: 'rightY', label: 'Right stick ↕' },
-	{ id: 'wheel', label: 'Wheel' },
 ]
+
+export const DJI_AXES: ControlDescriptor[] = [...STICK_AXES, { id: 'wheel', label: 'Wheel' }]
+
+/** The left wheel keeps the id `wheel`, so the RC-N1's layouts work unchanged */
+export const DJI_RC_PRO_AXES: ControlDescriptor[] = [
+	...STICK_AXES,
+	{ id: 'wheel', label: 'Left wheel' },
+	{ id: 'rightWheel', label: 'Right wheel' },
+]
+
+/**
+ * Status byte, then 3-byte slots holding a u16 LE one byte in. Centre 1024, travel ±660. Slot
+ * order and directions confirmed on an RC-N1: up and right read high.
+ */
+export const RC_N1_LAYOUT: ChannelLayout = { offset: 2, slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, wheel: 4 } }
+
+/**
+ * Status byte, then six 3-byte slots, each a u16 LE followed by its channel number (1-6): 19
+ * bytes in all, the values one byte earlier than the RC-N1's. Slot order recorded on an RC Pro
+ * (RM510): the sticks as on the RC-N1, then the left wheel and the right wheel.
+ */
+export const RC_PRO_LAYOUT: ChannelLayout = {
+	offset: 1,
+	slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, wheel: 4, rightWheel: 5 },
+}
+
+export const DJI_PRODUCTS: DjiProduct[] = [
+	{ vendorId: 0x2ca3, productId: 0x1020, name: 'DJI RC-N1', transport: 'serial', axes: DJI_AXES, layout: RC_N1_LAYOUT },
+	{
+		vendorId: 0x2ca3,
+		productId: 0x1021,
+		name: 'DJI RC Pro',
+		transport: 'usb',
+		axes: DJI_RC_PRO_AXES,
+		layout: RC_PRO_LAYOUT,
+	},
+]
+export const DJI_VENDOR_ID = 0x2ca3
 
 // --- Protocol ----------------------------------------------------------------
 
@@ -56,25 +104,145 @@ function isChannelsReply(frame: DumlFrame): boolean {
 	return frame.cmdSet === CMD_SET_RC && frame.cmdId === CMD_GET_CHANNELS
 }
 
-/**
- * Status byte, then 3-byte slots holding a u16 LE one byte in. Centre 1024, travel ±660. Slot
- * order and directions confirmed on an RC-N1: up and right read high.
- */
-const CHANNEL_SLOTS: Record<string, number> = { rightX: 0, rightY: 1, leftY: 2, leftX: 3, wheel: 4 }
-
-export function parseChannels(payload: Buffer): Record<string, number> | undefined {
+export function parseChannels(
+	payload: Buffer,
+	layout: ChannelLayout = RC_N1_LAYOUT,
+): Record<string, number> | undefined {
 	const axes: Record<string, number> = {}
-	for (const [axis, slot] of Object.entries(CHANNEL_SLOTS)) {
-		const offset = 2 + slot * 3
+	for (const [axis, slot] of Object.entries(layout.slots)) {
+		const offset = layout.offset + slot * 3
 		if (offset + 2 > payload.length) return undefined
 		axes[axis] = Math.max(-1, Math.min(1, (payload.readUInt16LE(offset) - 1024) / 660))
 	}
 	return axes
 }
 
-// --- Source --------------------------------------------------------------------
+// --- Links ---------------------------------------------------------------------
+
+/** A byte pipe to one controller, over its serial port or its USB bulk endpoints */
+interface Link {
+	write(data: Buffer): void
+	/** Starts reporting received bytes; `gone` is called once if the link fails */
+	listen(data: (chunk: Buffer) => void, gone: () => void): void
+	/** Stops reporting, for a probe that found nothing; the link may be listened to again */
+	unlisten(): void
+	close(): Promise<void>
+}
 
 const BAUD_RATE = 115200
+
+function openSerial(path: string): Promise<Link> {
+	return new Promise((resolve, reject) => {
+		const port = new SerialPort({ path, baudRate: BAUD_RATE, autoOpen: false })
+		let onData: ((chunk: Buffer) => void) | undefined
+		let onGone: (() => void) | undefined
+		port.on('data', (chunk: Buffer) => onData?.(chunk))
+		port.on('close', () => onGone?.())
+		port.on('error', () => onGone?.())
+		port.open((e) =>
+			e
+				? reject(e)
+				: resolve({
+						write: (data) => void port.write(data),
+						listen: (data, gone) => {
+							onData = data
+							onGone = gone
+						},
+						unlisten: () => {
+							onData = undefined
+							onGone = undefined
+						},
+						close: () =>
+							new Promise((done) => {
+								onData = onGone = undefined
+								if (port.isOpen) port.close(() => done())
+								else done()
+							}),
+					}),
+		)
+	})
+}
+
+const USB_BULK_CLASS = 0xff
+const USB_BULK_SUBCLASS = 0x43
+const USB_READ_SIZE = 1024
+
+/** Opens the controller's DJI bulk interface and reads it until closed */
+function openUsb(device: Device): Link {
+	device.open()
+	let iface: Interface | undefined
+	try {
+		iface = device.interfaces?.find(
+			(i) => i.descriptor.bInterfaceClass === USB_BULK_CLASS && i.descriptor.bInterfaceSubClass === USB_BULK_SUBCLASS,
+		)
+		if (!iface) throw new Error('No DJI bulk interface')
+		iface.claim()
+	} catch (e) {
+		device.close()
+		throw e
+	}
+	const claimed = iface
+	const inEp = claimed.endpoints.find((e) => e.direction === 'in') as InEndpoint | undefined
+	const outEp = claimed.endpoints.find((e) => e.direction === 'out') as OutEndpoint | undefined
+	if (!inEp || !outEp) {
+		claimed.release(() => device.close())
+		throw new Error('DJI bulk interface without endpoints')
+	}
+
+	let onData: ((chunk: Buffer) => void) | undefined
+	let onGone: (() => void) | undefined
+	let closed = false
+	inEp.on('data', (chunk: Buffer) => onData?.(chunk))
+	inEp.on('error', () => onGone?.())
+	inEp.startPoll(2, USB_READ_SIZE)
+
+	return {
+		write: (data) => {
+			if (closed) return
+			try {
+				outEp.transfer(data, (e) => e && onGone?.())
+			} catch {
+				onGone?.()
+			}
+		},
+		listen: (data, gone) => {
+			onData = data
+			onGone = gone
+		},
+		unlisten: () => {
+			onData = undefined
+			onGone = undefined
+		},
+		close: () =>
+			new Promise((done) => {
+				if (closed) return done()
+				closed = true
+				onData = onGone = undefined
+				const finish = () => {
+					try {
+						device.close()
+					} catch {
+						// Already gone with the cable
+					}
+					done()
+				}
+				try {
+					inEp.stopPoll(() => claimed.release(true, () => finish()))
+				} catch {
+					finish()
+				}
+			}),
+	}
+}
+
+function usbSerialNumber(device: Device): Promise<string | undefined> {
+	const index = device.deviceDescriptor.iSerialNumber
+	if (!index) return Promise.resolve(undefined)
+	return new Promise((resolve) => device.getStringDescriptor(index, (e, value) => resolve(e ? undefined : value)))
+}
+
+// --- Source --------------------------------------------------------------------
+
 const POLL_INTERVAL = 20
 /**
  * The controller can take over a second to answer after the previous owner of the port let go of
@@ -91,17 +259,23 @@ const STALE_TIMEOUT = 250
 
 interface Attached {
 	info: ControllerInfo
-	port: SerialPort
+	product: DjiProduct
+	link: Link
 	parser: DumlParser
 	poll: ReturnType<typeof setInterval>
 	lastReply: number
 	stale: boolean
+	/** For a USB controller, where it is plugged in, so the scan leaves it alone */
+	usbLocation?: string
 }
+
+const usbLocation = (device: Device) =>
+	`${device.busNumber}-${(device.portNumbers ?? []).join('.')}-${device.deviceAddress}`
 
 /** Finds DJI controllers, any number of them, and reports their sticks */
 export class DjiSource extends EventEmitter<ControllerSourceEvents> implements ControllerSource {
 	readonly #attached = new Map<string, Attached>()
-	/** Serial numbers currently being probed, so a slow probe isn't started twice */
+	/** Controllers currently being probed, so a slow probe isn't started twice */
 	readonly #probing = new Set<string>()
 	#scan: ReturnType<typeof setTimeout> | undefined
 	#seq = 0
@@ -125,21 +299,25 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 
 	async #search(): Promise<void> {
 		if (this.#stopped) return
+		await this.#scanSerial().catch(() => undefined)
 		try {
-			await this.#scanOnce()
+			this.#scanUsb()
 		} catch {
 			// Try again on the next scan
 		}
 		if (!this.#stopped) this.#scan = setTimeout(() => void this.#search(), SCAN_INTERVAL)
 	}
 
-	async #scanOnce(): Promise<void> {
+	async #scanSerial(): Promise<void> {
 		// Each controller shows two ports with the same serial number, and only one of them answers
 		const byController = new Map<string, { product: DjiProduct; paths: string[] }>()
 		for (const info of await SerialPort.list()) {
 			if (!info.vendorId || !info.productId) continue
 			const product = DJI_PRODUCTS.find(
-				(p) => p.vendorId === parseInt(info.vendorId!, 16) && p.productId === parseInt(info.productId!, 16),
+				(p) =>
+					p.transport === 'serial' &&
+					p.vendorId === parseInt(info.vendorId!, 16) &&
+					p.productId === parseInt(info.productId!, 16),
 			)
 			if (!product) continue
 			const key = info.serialNumber ?? info.locationId ?? info.path
@@ -152,74 +330,113 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 			const id = `dji:${serial}`
 			if (this.#attached.has(id) || this.#probing.has(id)) continue
 			this.#probing.add(id)
-			void this.#tryAttach(id, product, paths.sort()).finally(() => this.#probing.delete(id))
+			void this.#tryAttachSerial(id, product, paths.sort()).finally(() => this.#probing.delete(id))
 		}
 	}
 
-	async #tryAttach(id: string, product: DjiProduct, paths: string[]): Promise<void> {
+	async #tryAttachSerial(id: string, product: DjiProduct, paths: string[]): Promise<void> {
 		for (const path of paths) {
-			const port = await openPort(path).catch(() => undefined)
-			if (!port) continue
-			if (await this.#probe(port)) {
+			const link = await openSerial(path).catch(() => undefined)
+			if (!link) continue
+			if (await this.#probe(link)) {
 				if (this.#stopped) {
-					await closePort(port)
+					await link.close()
 					return
 				}
-				this.#attach(port, { id, kind: 'dji', name: product.name, axes: DJI_AXES, buttons: [] })
+				this.#attach(link, product, id)
 				return
 			}
-			await closePort(port)
+			await link.close()
 		}
 	}
 
-	async #probe(port: SerialPort): Promise<boolean> {
+	#scanUsb(): void {
+		const inUse = new Set([...this.#attached.values()].map((a) => a.usbLocation))
+		for (const device of getDeviceList()) {
+			const { idVendor, idProduct } = device.deviceDescriptor
+			const product = DJI_PRODUCTS.find(
+				(p) => p.transport === 'usb' && p.vendorId === idVendor && p.productId === idProduct,
+			)
+			if (!product) continue
+			const location = usbLocation(device)
+			const probeKey = `usb:${location}`
+			if (inUse.has(location) || this.#probing.has(probeKey)) continue
+			this.#probing.add(probeKey)
+			void this.#tryAttachUsb(device, product, location).finally(() => this.#probing.delete(probeKey))
+		}
+	}
+
+	async #tryAttachUsb(device: Device, product: DjiProduct, location: string): Promise<void> {
+		let link: Link
+		try {
+			link = openUsb(device)
+		} catch {
+			// Held by another app, or not ready yet
+			return
+		}
+		const serial = (await usbSerialNumber(device)) ?? location
+		const id = `dji:${serial}`
+		if (!this.#stopped && !this.#attached.has(id) && (await this.#probe(link)) && !this.#stopped) {
+			this.#attach(link, product, id, location)
+			return
+		}
+		await link.close()
+	}
+
+	async #probe(link: Link): Promise<boolean> {
 		const parser = new DumlParser()
 		return new Promise((resolve) => {
-			const onData = (data: Buffer) => {
-				if (parser.push(data).some(isChannelsReply)) finish(true)
-			}
 			const ask = () => {
-				port.write(enableSimulator(this.#nextSeq()))
-				port.write(getChannels(this.#nextSeq()))
+				link.write(enableSimulator(this.#nextSeq()))
+				link.write(getChannels(this.#nextSeq()))
 			}
 			const retry = setInterval(ask, PROBE_RETRY)
 			const timeout = setTimeout(() => finish(false), PROBE_TIMEOUT)
 			const finish = (ok: boolean) => {
 				clearInterval(retry)
 				clearTimeout(timeout)
-				port.off('data', onData)
+				link.unlisten()
 				resolve(ok)
 			}
-			port.on('data', onData)
+			link.listen(
+				(data) => {
+					if (parser.push(data).some(isChannelsReply)) finish(true)
+				},
+				() => finish(false),
+			)
 			ask()
 		})
 	}
 
-	#attach(port: SerialPort, info: ControllerInfo): void {
+	#attach(link: Link, product: DjiProduct, id: string, usbLocation?: string): void {
+		const info: ControllerInfo = { id, kind: 'dji', name: product.name, axes: product.axes, buttons: [] }
 		const attached: Attached = {
 			info,
-			port,
+			product,
+			link,
 			parser: new DumlParser(),
 			lastReply: Date.now(),
 			stale: false,
 			poll: setInterval(() => this.#pollOnce(attached), POLL_INTERVAL),
+			usbLocation,
 		}
-		this.#attached.set(info.id, attached)
+		this.#attached.set(id, attached)
 		this.emit('connected', info)
 
-		port.on('data', (data: Buffer) => {
-			for (const frame of attached.parser.push(data)) {
-				if (!isChannelsReply(frame)) continue
-				const axes = parseChannels(frame.payload)
-				if (!axes) continue
+		link.listen(
+			(data) => {
+				for (const frame of attached.parser.push(data)) {
+					if (!isChannelsReply(frame)) continue
+					const axes = parseChannels(frame.payload, product.layout)
+					if (!axes) continue
 
-				attached.lastReply = Date.now()
-				attached.stale = false
-				this.emit('input', info.id, { axes, buttons: {} })
-			}
-		})
-		port.on('close', () => void this.#gone(info.id))
-		port.on('error', () => void this.#gone(info.id))
+					attached.lastReply = Date.now()
+					attached.stale = false
+					this.emit('input', id, { axes, buttons: {} })
+				}
+			},
+			() => void this.#gone(id),
+		)
 	}
 
 	#pollOnce(attached: Attached): void {
@@ -228,13 +445,13 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 			attached.stale = true
 			this.emit('lost', attached.info.id)
 			// It may have dropped out of simulator mode, e.g. after a power cycle
-			attached.port.write(enableSimulator(this.#nextSeq()))
+			attached.link.write(enableSimulator(this.#nextSeq()))
 		}
 		if (silence > SCAN_INTERVAL) {
 			void this.#gone(attached.info.id)
 			return
 		}
-		attached.port.write(getChannels(this.#nextSeq()))
+		attached.link.write(getChannels(this.#nextSeq()))
 	}
 
 	async #gone(id: string): Promise<void> {
@@ -249,17 +466,6 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 		if (!attached) return
 		this.#attached.delete(id)
 		clearInterval(attached.poll)
-		if (attached.port.isOpen) await closePort(attached.port)
+		await attached.link.close()
 	}
-}
-
-function openPort(path: string): Promise<SerialPort> {
-	return new Promise((resolve, reject) => {
-		const port = new SerialPort({ path, baudRate: BAUD_RATE, autoOpen: false })
-		port.open((e) => (e ? reject(e) : resolve(port)))
-	})
-}
-
-function closePort(port: SerialPort): Promise<void> {
-	return new Promise((resolve) => port.close(() => resolve()))
 }
