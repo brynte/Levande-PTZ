@@ -138,6 +138,8 @@ The port, and whether other computers may connect, are under **Settings**. See t
 
 PTZ Pilot can send the picture from a capture card, such as an **Elgato Cam Link 4K**, to a controller with a screen, so the operator sees what they frame. Turn it on under **Settings → Video to controller**, pick the device, size, frame rate and bitrate, and open the address it shows, `rtsp://<this computer>:8554/live`, in an RTSP player such as VLC on the controller (a DJI RC Pro, a tablet).
 
+With less delay, open `http://<this computer>:8554/` in a browser on the controller instead: PTZ Pilot serves a page that plays the picture without a player's buffer, at most a frame or two behind. Browsers offer WebCodecs only on HTTPS or localhost, so over the network the page plays fragmented MP4 through Media Source Extensions (any current browser, Android WebView too) and keeps to the newest frame; on the computer itself it decodes each frame with WebCodecs. Tap the picture to fill the screen.
+
 - The picture is encoded as H.264 in the Mac's hardware encoder and served over RTP, by UDP or within the RTSP connection (TCP). A key frame every second lets a player join or recover quickly.
 - The controller has to be on a network that reaches this computer, e.g. over Wi-Fi.
 - With more than one network (cameras on a cable, the controller on Wi-Fi), pick the controller's under **Network**: the stream is offered only there, and players on other networks are turned away. Each camera shows which network reaches it, beside its address in the list and under it in the camera form; that follows from its address, so a camera on no connected network says so.

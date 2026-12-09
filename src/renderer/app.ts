@@ -987,10 +987,13 @@ function renderVideoStatus(): void {
 	if (settings.video.enabled && capture.error) detail.push(capture.error)
 	if (settings.video.enabled && server.networkMissing)
 		detail.push(`The stream waits for ${server.networkMissing}; pick another network or connect it`)
-	else if (settings.video.enabled && server.listening) detail.push('Open one of these in the player:')
+	else if (settings.video.enabled && server.listening)
+		detail.push('Open the first address in a browser on the controller (least delay), or the second in an RTSP player')
 	$('#video-detail').textContent = detail.join('. ')
 
-	const urls = settings.video.enabled && server.listening ? server.urls : []
+	// Per network: the browser page, then the RTSP address
+	const shown = settings.video.enabled && server.listening
+	const urls = shown ? server.viewerUrls.flatMap((viewer, i) => [viewer, server.urls[i]]) : []
 	$('#video-urls').replaceChildren(
 		...urls.map((url) => {
 			const li = document.createElement('li')

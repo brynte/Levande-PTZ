@@ -39,7 +39,10 @@ export interface VideoEvents {
 const RESTART_DELAY = 2000
 
 export class VideoService extends EventEmitter<VideoEvents> {
-	readonly #server = new RtspServer()
+	readonly #server = new RtspServer({
+		html: path.join(app.getAppPath(), 'src/renderer/viewer.html'),
+		script: path.join(app.getAppPath(), 'dist/renderer/viewer.js'),
+	})
 	#window: BrowserWindow | undefined
 	#settings: VideoSettings | undefined
 	#capture: CaptureReport = { state: 'off' }

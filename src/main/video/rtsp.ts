@@ -11,6 +11,7 @@ import dgram from 'node:dgram'
 import net from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { listNetworks, networkName } from '../network.js'
+import { ViewerServer, type ViewerFiles } from './viewer.js'
 import { fmtp, NAL_IDR, NAL_PPS, NAL_SPS, nalType, RTP_CLOCK, RtpPacketizer, splitAnnexB } from './h264.js'
 
 export const STREAM_PATH = 'live'
@@ -23,8 +24,11 @@ export interface RtspStatus {
 	listening: boolean
 	/** One per network address the stream is offered on */
 	urls: string[]
+	/** The same addresses for a browser: the viewer page */
+	viewerUrls: string[]
 	/** The chosen network is not connected: players can't reach the stream until it is */
 	networkMissing: string | undefined
+	/** RTSP players and browser viewers watching */
 	clients: number
 	error: string | undefined
 }
@@ -64,7 +68,23 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	readonly #clients = new Map<string, Client>()
 	#sps: Uint8Array | undefined
 	#pps: Uint8Array | undefined
-	#status: RtspStatus = { listening: false, urls: [], networkMissing: undefined, clients: 0, error: undefined }
+	#status: RtspStatus = {
+		listening: false,
+		urls: [],
+		viewerUrls: [],
+		networkMissing: undefined,
+		clients: 0,
+		error: undefined,
+	}
+	readonly #viewer: ViewerServer
+
+	/** With the viewer's files, browsers get the page at http://<address>:<port>/ */
+	constructor(viewerFiles?: ViewerFiles) {
+		super()
+		this.#viewer = new ViewerServer(viewerFiles)
+		this.#viewer.on('keyframe', () => this.emit('keyframe'))
+		this.#viewer.on('viewers', () => this.#setStatus({}))
+	}
 	/** The interface to offer the stream on; empty = every one */
 	#network = ''
 	#sweep: ReturnType<typeof setInterval> | undefined
@@ -96,9 +116,10 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	#refreshUrls(): void {
 		const offered = listNetworks().filter((n) => !this.#network || n.id === this.#network)
 		const current = offered.map((n) => `rtsp://${n.address}:${this.#port}/${STREAM_PATH}`)
+		const viewerUrls = offered.map((n) => `http://${n.address}:${this.#port}/`)
 		const missing = this.#network && offered.length === 0 ? networkName(this.#network) : undefined
 		if (current.join() !== this.#status.urls.join() || missing !== this.#status.networkMissing)
-			this.#setStatus({ urls: current, networkMissing: missing })
+			this.#setStatus({ urls: current, viewerUrls, networkMissing: missing })
 	}
 
 	async start(port: number): Promise<void> {
@@ -142,7 +163,8 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 		this.#udp = undefined
 		if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
 		this.#sps = this.#pps = undefined
-		this.#setStatus({ listening: false, urls: [], networkMissing: undefined, clients: 0 })
+		this.#viewer.close()
+		this.#setStatus({ listening: false, urls: [], viewerUrls: [], networkMissing: undefined, clients: 0 })
 	}
 
 	/** One encoded frame, Annex B, with its capture time in microseconds */
@@ -154,6 +176,14 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 			if (nalType(nal) === NAL_PPS) this.#pps = Uint8Array.from(nal)
 		}
 		const timestamp = Math.round((timestampUs * RTP_CLOCK) / 1e6)
+
+		if (this.#viewer.count) {
+			const withSets =
+				keyframe && !nals.some((n) => nalType(n) === NAL_SPS) && this.ready
+					? Buffer.concat([annexB(this.#sps!), annexB(this.#pps!), Buffer.from(frame)])
+					: frame
+			this.#viewer.push(withSets, keyframe, timestampUs, this.#sps, this.#pps)
+		}
 
 		for (const client of this.#clients.values()) {
 			if (!client.playing) continue
@@ -183,7 +213,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 
 	#setStatus(change: Partial<RtspStatus>): void {
 		const playing = [...this.#clients.values()].filter((c) => c.playing).length
-		this.#status = { ...this.#status, ...change, clients: playing }
+		this.#status = { ...this.#status, ...change, clients: playing + this.#viewer.count }
 		this.emit('status', this.#status)
 	}
 
@@ -210,7 +240,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 		let buffer = Buffer.alloc(0)
 		const sessions = new Set<string>()
 
-		socket.on('data', (chunk: Buffer) => {
+		const onData = (chunk: Buffer) => {
 			buffer = Buffer.concat([buffer, chunk])
 			for (;;) {
 				// Interleaved RTCP from the player: skip it
@@ -237,14 +267,26 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 				}
 				this.#handle(request, socket, sessions)
 			}
+		}
+		// A browser asks over HTTP on the same port: the viewer page takes that connection
+		socket.once('data', (first: Buffer) => {
+			if (/^(GET|HEAD) \S+ HTTP\/1\.[01]\r?\n/.test(first.subarray(0, 2048).toString('latin1'))) {
+				socket.off('close', gone)
+				socket.off('error', destroy)
+				this.#viewer.accept(socket, first)
+				return
+			}
+			socket.on('data', onData)
+			onData(first)
 		})
 		const gone = () => {
 			for (const session of sessions) this.#clients.delete(session)
 			if (sessions.size) this.#setStatus({})
 			sessions.clear()
 		}
+		const destroy = () => socket.destroy()
 		socket.on('close', gone)
-		socket.on('error', () => socket.destroy())
+		socket.on('error', destroy)
 	}
 
 	#handle(request: Request, socket: net.Socket, sessions: Set<string>): void {
@@ -383,6 +425,12 @@ function parseRequest(head: string): Request | undefined {
 }
 
 /** The stream, or one of its tracks; `*` and the bare server also lead to it */
+const START_CODE = Buffer.from([0, 0, 0, 1])
+
+function annexB(nal: Uint8Array): Buffer {
+	return Buffer.concat([START_CODE, nal])
+}
+
 function pathMatches(url: string): boolean {
 	if (url === '*') return true
 	let path: string
