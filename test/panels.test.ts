@@ -197,3 +197,24 @@ test('panel server: HTTP and VISCA over IP reach the camera behind the address',
 		await server.stop()
 	}
 })
+
+test('panel addresses on the Mac: candidates, ports and the admin script', async () => {
+	const { addLines, candidates, hardwarePorts } = await import('../src/main/panels/addresses.js')
+	const list = candidates('10.168.121.92', '255.255.255.0')
+	assert.equal(list[0], '10.168.121.200')
+	assert.equal(list.at(-1), '10.168.121.250')
+	const small = candidates('192.168.1.5', '255.255.255.240')
+	assert.ok(
+		small.every((ip) => ip.startsWith('192.168.1.') && Number(ip.split('.')[3]) < 15 && Number(ip.split('.')[3]) > 0),
+	)
+	const ports = hardwarePorts(
+		'Hardware Port: Ethernet Adapter (en4)\nDevice: en4\n\nHardware Port: Wi-Fi\nDevice: en0\n',
+	)
+	assert.equal(ports.get('en4'), 'Ethernet Adapter (en4)')
+	assert.equal(ports.get('en0'), 'Wi-Fi')
+	assert.deepEqual(addLines('10.0.0.201', '255.255.255.0', 'en4', 'Ethernet Adapter (en4)', '10.0.0.1'), [
+		"/usr/sbin/networksetup -createnetworkservice 'Levande PTZ 10.0.0.201' 'Ethernet Adapter (en4)'",
+		"/usr/sbin/networksetup -setmanual 'Levande PTZ 10.0.0.201' 10.0.0.201 255.255.255.0 10.0.0.1",
+		"(/sbin/ifconfig 'en4' alias 10.0.0.201 netmask 255.255.255.0 || true)",
+	])
+})

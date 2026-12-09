@@ -44,7 +44,7 @@ interface InitData {
 	apiStatus: ApiStatus
 	tallyStatus: AtemStatus
 	panelStatus: PanelStatus | undefined
-	localAddresses: { address: string; name: string }[]
+	localAddresses: { address: string; name: string; ours?: boolean }[]
 	videoStatus: VideoStatus
 	networkStatus: NetworkStatus
 	videoSizes: { width: number; height: number }[]
@@ -65,7 +65,9 @@ type Selection = { type: 'camera'; id: string } | { type: 'controller'; id: stri
 let apiStatus: ApiStatus
 let tallyStatus: AtemStatus
 let panelStatus: PanelStatus | undefined
-let localAddresses: { address: string; name: string }[] = []
+let localAddresses: { address: string; name: string; ours?: boolean }[] = []
+/** Adding or removing a panel address is under way: the password dialog may be open */
+let panelAddressBusy = ''
 let videoStatus: VideoStatus
 let networkStatus: NetworkStatus
 let videoSizes: InitData['videoSizes'] = []
@@ -216,10 +218,15 @@ function renderCameraPanels(camera: CameraConfig): void {
 	const addresses = [...localAddresses]
 	if (current && !addresses.some((a) => a.address === current))
 		addresses.push({ address: current, name: 'not on this computer' })
-	for (const { address, name } of addresses) {
+	for (const { address, name, ours } of addresses) {
 		const other = owner(address)
-		options.push(new Option(`${address} (${name})${other ? ` – now ${cameraName(other)}` : ''}`, address))
+		const label = `${address} (${name}${ours ? ', added by Levande PTZ' : ''})`
+		options.push(new Option(`${label}${other ? ` – now ${cameraName(other)}` : ''}`, address))
 	}
+	$('#camera-panel-remove').hidden = !localAddresses.some((a) => a.address === current && a.ours)
+	$<HTMLButtonElement>('#camera-panel-new').disabled = !!panelAddressBusy
+	$<HTMLButtonElement>('#camera-panel-remove').disabled = !!panelAddressBusy
+	$('#camera-panel-busy').textContent = panelAddressBusy
 	if (document.activeElement !== select) {
 		select.replaceChildren(...options)
 		select.value = current
@@ -1127,6 +1134,33 @@ function setupSettingsView(): void {
 		void api.panelAddresses().then((list: unknown) => {
 			localAddresses = list as typeof localAddresses
 		})
+	})
+	/** Add or remove an address of this Mac, then list the addresses afresh */
+	const changeAddress = async (busy: string, call: () => Promise<{ address?: string; error?: string }>) => {
+		const camera = activeCamera()
+		if (!camera || panelAddressBusy) return
+		panelAddressBusy = busy
+		renderCameraPanels(camera)
+		const result = await call()
+		localAddresses = (await api.panelAddresses()) as typeof localAddresses
+		panelAddressBusy = ''
+		const now = activeCamera()
+		if (now) renderCameraPanels(now)
+		if (result.error && result.error !== 'Cancelled') alert(result.error)
+	}
+	$('#camera-panel-new').addEventListener('click', () => {
+		const camera = activeCamera()
+		if (camera) void changeAddress('Finding a free address…', () => api.newPanelAddress(camera.id))
+	})
+	$('#camera-panel-remove').addEventListener('click', () => {
+		const camera = activeCamera()
+		const address = camera && settings.panels[camera.id]
+		if (
+			camera &&
+			address &&
+			confirm(`Take ${address} away from this Mac? The panel can then no longer reach ${camera.name} there.`)
+		)
+			void changeAddress('Removing…', () => api.removePanelAddress(camera.id))
 	})
 	$<HTMLSelectElement>('#camera-panel-address').addEventListener('change', (e) => {
 		const camera = activeCamera()

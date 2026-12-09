@@ -727,3 +727,10 @@ code {
 .layout-save input {
 	width: 14em;
 }
+
+.panel-address-actions {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-top: 8px;
+}

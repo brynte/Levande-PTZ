@@ -30,6 +30,7 @@ import { VISCA_CATALOGUE } from './visca/catalogue.js'
 import { readControls, sendControl, sendRaw } from './visca/panel.js'
 import { AtemTally } from './tally/atem.js'
 import { localAddresses, PanelServer } from './panels/server.js'
+import { addAddress, freeAddress, ourAddresses, removeAddress } from './panels/addresses.js'
 import { AuxFollower, TALLY_PROTOCOLS, TallyDriver, wantedTally } from './tally/driver.js'
 import { protocolOf, type TransportKind } from './visca/transports.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
@@ -244,6 +245,12 @@ function openViscaWindow(cameraId: string | undefined): void {
 	})
 }
 
+/** This Mac's addresses for the panel picker, marking the ones Levande PTZ added */
+async function panelAddressList(): Promise<{ address: string; name: string; ours: boolean }[]> {
+	const ours = new Set(await ourAddresses())
+	return localAddresses().map((a) => ({ ...a, ours: ours.has(a.address) }))
+}
+
 function editController(e: Engine, id: string, change: (c: Settings['controllers'][number], s: Settings) => void) {
 	return e.updateSettings((s) => {
 		const controller = s.controllers.find((c) => c.id === id)
@@ -262,7 +269,7 @@ function networkStatus(settings: Settings): NetworkStatus {
 }
 
 function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, videoService: VideoService): void {
-	ipcMain.handle('init', () => ({
+	ipcMain.handle('init', async () => ({
 		settings: e.settings,
 		state: e.state,
 		profiles: PROFILES,
@@ -275,7 +282,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		videoStatus: videoService.status,
 		tallyStatus: atem.status,
 		panelStatus: panelServer?.status,
-		localAddresses: localAddresses(),
+		localAddresses: await panelAddressList(),
 		videoSizes: VIDEO_SIZES,
 		videoRates: VIDEO_RATES,
 		networkStatus: networkStatus(e.settings),
@@ -366,7 +373,39 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			else delete s.panels[cameraId]
 		}),
 	)
-	ipcMain.handle('panels:addresses', () => localAddresses())
+	ipcMain.handle('panels:addresses', () => panelAddressList())
+	// A new address of this Mac on the camera's network, for this camera alone
+	ipcMain.handle('panels:newAddress', async (_event, cameraId: string) => {
+		try {
+			const camera = e.settings.cameras.find((c) => c.id === cameraId)
+			if (!camera) throw new Error('No such camera')
+			const network = camera.host ? networkFor(camera.host, listNetworks()) : undefined
+			if (!network) throw new Error("The camera's address is on none of this Mac's networks")
+			const taken = [...Object.values(e.settings.panels), ...e.settings.cameras.map((c) => c.host ?? '')]
+			const address = await freeAddress(network, taken)
+			await addAddress(address, network)
+			await e.updateSettings((s) => {
+				s.panels[cameraId] = address
+			})
+			return { address }
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
+	// Take the camera's panel address away from this Mac, when Levande PTZ added it
+	ipcMain.handle('panels:removeAddress', async (_event, cameraId: string) => {
+		try {
+			const address = e.settings.panels[cameraId]
+			if (!address) throw new Error('The camera has no panel address')
+			await removeAddress(address)
+			await e.updateSettings((s) => {
+				delete s.panels[cameraId]
+			})
+			return {}
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
 
 	ipcMain.handle('api:save', (_event, config: Partial<Settings['api']>) =>
 		e.updateSettings((s) => {

@@ -172,14 +172,19 @@
 					<p class="muted">
 						Lets a Panasonic AW-RP60, Canon RC-IP100 or Sony RM-IP500 drive this camera through Levande PTZ. Give the
 						camera one of this computer's IP addresses here, and enter that address as the camera's address in the
-						controller. Each camera needs an address of its own: add more in the system's network settings (duplicate
-						the network service and give it a manual address).
+						controller. Each camera needs an address of its own: Add a new address gives this Mac a free one on the
+						camera's network (macOS asks for an administrator's password), and it stays after a restart.
 					</p>
 					<div class="form-grid">
 						<label
 							>Panel address
 							<select id="camera-panel-address"></select>
 						</label>
+					</div>
+					<div class="panel-address-actions">
+						<button type="button" id="camera-panel-new" class="button secondary">Add a new address</button>
+						<button type="button" id="camera-panel-remove" class="button secondary" hidden>Remove from this Mac</button>
+						<span id="camera-panel-busy" class="muted"></span>
 					</div>
 					<p id="camera-panel-detail" class="muted"></p>
 					<pre id="camera-panel-log" class="panel-log" hidden></pre>

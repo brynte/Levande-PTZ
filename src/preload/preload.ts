@@ -35,6 +35,8 @@ const api = {
 	saveVideo: (config: unknown) => ipcRenderer.invoke('video:save', config),
 	setPanelAddress: (cameraId: string, address: string) => ipcRenderer.invoke('panels:address', cameraId, address),
 	panelAddresses: () => ipcRenderer.invoke('panels:addresses'),
+	newPanelAddress: (cameraId: string) => ipcRenderer.invoke('panels:newAddress', cameraId),
+	removePanelAddress: (cameraId: string) => ipcRenderer.invoke('panels:removeAddress', cameraId),
 	saveTally: (config: { atemHost?: string; aux?: number; follow?: string }) => ipcRenderer.invoke('tally:save', config),
 	setTallyInput: (cameraId: string, input: number | null) => ipcRenderer.invoke('tally:input', cameraId, input),
 
