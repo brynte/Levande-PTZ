@@ -23,11 +23,16 @@ const RETRY_DELAY = 2000
 const KEYFRAME_SECONDS = 1
 /** Frames waiting for the encoder beyond this are dropped: a live picture should never lag */
 const MAX_QUEUE = 2
+/** JPEG frames for browser viewers: no wider than this, at this quality */
+const JPEG_MAX_WIDTH = 960
+const JPEG_QUALITY = 0.7
 
 let run = 0
 let settings: VideoSettings | undefined
 let wantKeyframe = true
 let devices: string[] = []
+/** Browser viewers want JPEG frames */
+let jpegWanted = false
 
 function report(r: CaptureReport): void {
 	bridge.report({ ...r, devices })
@@ -137,6 +142,25 @@ async function start(config: VideoSettings): Promise<void> {
 		let canvas: OffscreenCanvas | undefined
 		let context: OffscreenCanvasRenderingContext2D | null = null
 		let lastKey = -Infinity
+		// JPEG for browser viewers: one at a time, a frame that comes while one is made is skipped
+		const jpegWidth = Math.min(width, JPEG_MAX_WIDTH)
+		const jpegHeight = Math.round((height * jpegWidth) / width / 2) * 2
+		const jpegCanvas = new OffscreenCanvas(jpegWidth, jpegHeight)
+		const jpegContext = jpegCanvas.getContext('2d')!
+		let jpegBusy = false
+		const makeJpeg = (frame: VideoFrame) => {
+			if (!jpegWanted || jpegBusy) return
+			jpegBusy = true
+			jpegContext.drawImage(frame, 0, 0, jpegWidth, jpegHeight)
+			void jpegCanvas
+				.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY })
+				.then((blob) => blob.arrayBuffer())
+				.then((data) => {
+					if (!stale()) bridge.jpeg(new Uint8Array(data))
+				})
+				.catch(() => undefined)
+				.finally(() => (jpegBusy = false))
+		}
 
 		const reader = new MediaStreamTrackProcessor<VideoFrame>({ track, maxBufferSize: 1 }).readable.getReader()
 		track.addEventListener('ended', () => fail(new Error(`${device.label} was disconnected`)))
@@ -147,6 +171,7 @@ async function start(config: VideoSettings): Promise<void> {
 				frame?.close()
 				break
 			}
+			makeJpeg(frame)
 			if (encoder.state !== 'configured' || encoder.encodeQueueSize > MAX_QUEUE) {
 				frame.close()
 				continue
@@ -186,6 +211,8 @@ async function start(config: VideoSettings): Promise<void> {
 }
 
 bridge.onKeyframe(() => (wantKeyframe = true))
+bridge.onJpeg((wanted) => (jpegWanted = wanted))
+void bridge.jpegWanted().then((wanted) => (jpegWanted = wanted))
 bridge.onConfig((config) => {
 	settings = config as VideoSettings
 	void start(settings)

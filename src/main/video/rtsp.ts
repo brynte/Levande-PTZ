@@ -37,6 +37,8 @@ export interface RtspEvents {
 	status: [RtspStatus]
 	/** A player is waiting for a key frame: the encoder should send one now */
 	keyframe: []
+	/** Whether browser viewers want JPEG frames */
+	jpeg: [boolean]
 }
 
 interface Client {
@@ -84,6 +86,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 		this.#viewer = new ViewerServer(viewerFiles)
 		this.#viewer.on('keyframe', () => this.emit('keyframe'))
 		this.#viewer.on('viewers', () => this.#setStatus({}))
+		this.#viewer.on('jpeg', (wanted) => this.emit('jpeg', wanted))
 	}
 	/** The interface to offer the stream on; empty = every one */
 	#network = ''
@@ -165,6 +168,15 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 		this.#sps = this.#pps = undefined
 		this.#viewer.close()
 		this.#setStatus({ listening: false, urls: [], viewerUrls: [], networkMissing: undefined, clients: 0 })
+	}
+
+	get jpegWanted(): boolean {
+		return this.#viewer.jpegWanted
+	}
+
+	/** One frame as a JPEG, for browser viewers in JPEG mode */
+	pushJpeg(image: Uint8Array): void {
+		this.#viewer.pushJpeg(image)
 	}
 
 	/** One encoded frame, Annex B, with its capture time in microseconds */

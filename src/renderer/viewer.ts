@@ -265,7 +265,7 @@ function mediaSourcePlayer(): Player {
 	}
 }
 
-function connect(player: Player, format: 'h264' | 'mp4'): void {
+function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 	let socket: WebSocket | undefined
 	let retry: ReturnType<typeof setTimeout> | undefined
 
@@ -314,29 +314,103 @@ function connect(player: Player, format: 'h264' | 'mp4'): void {
 	open()
 }
 
-function start(): void {
-	let player: Player
-	if (typeof VideoDecoder !== 'undefined') {
-		player = decoderPlayer()
-		connect(player, 'h264')
-	} else if (typeof MediaSource !== 'undefined') {
-		player = mediaSourcePlayer()
-		connect(player, 'mp4')
-	} else {
-		show(
-			'This browser cannot play the stream. Use a recent Chrome, Edge or Safari, ' +
-				`or open rtsp://${location.hostname}:${location.port}/live in an RTSP player.`,
-		)
-		return
+/** JPEG: every frame a still image, drawn as soon as it is decoded; a newer one replaces a waiting one */
+function jpegPlayer(): Player {
+	const context = canvas.getContext('2d', { alpha: false })!
+	let frames = 0
+	let decoding = false
+	let waiting: ArrayBuffer | undefined
+	canvas.hidden = false
+
+	const decode = (data: ArrayBuffer) => {
+		decoding = true
+		createImageBitmap(new Blob([data], { type: 'image/jpeg' }))
+			.then((image) => {
+				if (canvas.width !== image.width || canvas.height !== image.height) {
+					canvas.width = image.width
+					canvas.height = image.height
+				}
+				context.drawImage(image, 0, 0)
+				image.close()
+				frames++
+				shown()
+			})
+			.catch(() => undefined)
+			.finally(() => {
+				decoding = false
+				const next = waiting
+				waiting = undefined
+				if (next) decode(next)
+			})
 	}
 
-	// Frame rate and size in a corner, and a note when the picture stops
+	return {
+		codec: () => undefined,
+		data(data) {
+			if (decoding) waiting = data
+			else decode(data)
+		},
+		stop() {
+			waiting = undefined
+		},
+		stats() {
+			const out = { width: canvas.width, height: canvas.height, frames }
+			frames = 0
+			return out
+		},
+		report: () => ({ mode: 'jpeg', waiting: !!waiting }),
+	}
+}
+
+type Mode = 'jpeg' | 'video'
+const MODE_KEY = 'ptz-pilot-viewer-mode'
+
+/**
+ * Where WebCodecs is there, video decoded frame by frame is both quick and light. Elsewhere the
+ * choice is the user's: JPEG for the least delay (the default), or video through the browser's
+ * player for far less data on a weak network.
+ */
+function chosenMode(): Mode {
+	return localStorage.getItem(MODE_KEY) === 'video' ? 'video' : 'jpeg'
+}
+
+function start(): void {
+	let player: Player
+	let label: string
+	let switchable = false
+	if (typeof VideoDecoder !== 'undefined') {
+		player = decoderPlayer()
+		label = 'video'
+		connect(player, 'h264')
+	} else if (chosenMode() === 'jpeg' || typeof MediaSource === 'undefined') {
+		player = jpegPlayer()
+		label = 'least delay'
+		switchable = typeof MediaSource !== 'undefined'
+		connect(player, 'jpeg')
+	} else {
+		player = mediaSourcePlayer()
+		label = 'less data'
+		switchable = true
+		connect(player, 'mp4')
+	}
+
+	// A tap on the corner switches between least delay and less data
+	if (switchable) {
+		info.classList.add('switch')
+		info.addEventListener('click', (event) => {
+			event.stopPropagation()
+			localStorage.setItem(MODE_KEY, chosenMode() === 'jpeg' ? 'video' : 'jpeg')
+			location.reload()
+		})
+	}
+
+	// Frame rate, size and mode in a corner, and a note when the picture stops
 	setInterval(() => {
 		const { width, height, frames } = player.stats()
 		const stale = !lastFrameAt || performance.now() - lastFrameAt > 2000
 		if (lastFrameAt && stale && message.hidden) show('No picture: is the capture card connected?')
 		info.hidden = stale || !width
-		info.textContent = `${width} × ${height} · ${frames} fps`
+		info.textContent = `${width} × ${height} · ${frames} fps · ${label}${switchable ? ' (tap to switch)' : ''}`
 	}, 1000)
 }
 

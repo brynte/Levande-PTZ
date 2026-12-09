@@ -9,6 +9,10 @@ const video = {
 	/** One encoded frame, Annex B, timestamp in microseconds */
 	frame: (data: Uint8Array, timestamp: number) => ipcRenderer.send('video:frame', data, timestamp),
 	report: (report: unknown) => ipcRenderer.send('video:report', report),
+	/** Whether browser viewers want JPEG frames, now and as it changes */
+	jpegWanted: (): Promise<boolean> => ipcRenderer.invoke('video:jpeg-wanted'),
+	onJpeg: (listener: (wanted: boolean) => void) => ipcRenderer.on('video:jpeg', (_event, wanted) => listener(wanted)),
+	jpeg: (image: Uint8Array) => ipcRenderer.send('video:jpeg-frame', image),
 }
 
 contextBridge.exposeInMainWorld('video', video)

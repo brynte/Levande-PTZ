@@ -182,3 +182,34 @@ test('viewer: an mp4 viewer gets the codec, an init segment, then a fragment per
 		await server.stop()
 	}
 })
+
+test('viewer: a JPEG viewer asks for JPEG frames and gets only those', async () => {
+	const server = new RtspServer()
+	const wanted: boolean[] = []
+	server.on('jpeg', (on) => wanted.push(on))
+	await server.start(0)
+	try {
+		const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws?format=jpeg`)
+		const messages: Buffer[] = []
+		socket.on('message', (data) => messages.push(data as Buffer))
+		await new Promise((resolve) => socket.once('open', resolve))
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		assert.equal(server.jpegWanted, true)
+		assert.equal(wanted.at(-1), true)
+
+		server.push(annexB(SPS, PPS, idr), 0)
+		server.pushJpeg(Uint8Array.from([0xff, 0xd8, 1, 0xff, 0xd9]))
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		assert.deepEqual(
+			messages.map((m) => [...m]),
+			[[0xff, 0xd8, 1, 0xff, 0xd9]],
+		)
+
+		socket.close()
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		assert.equal(server.jpegWanted, false)
+		assert.equal(wanted.at(-1), false)
+	} finally {
+		await server.stop()
+	}
+})

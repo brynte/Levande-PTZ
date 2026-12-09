@@ -13,8 +13,14 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { initSegment, mediaSegment, TIMESCALE } from './fmp4.js'
 import { NAL_PPS, NAL_SPS, nalType, splitAnnexB } from './h264.js'
 
-/** "h264": raw frames for WebCodecs; "mp4": fragments for Media Source Extensions */
-export type ViewerFormat = 'h264' | 'mp4'
+/**
+ * "h264": raw frames for WebCodecs; "mp4": fragments for Media Source Extensions; "jpeg": a still
+ * image per frame, shown as it arrives, for the least delay where WebCodecs is missing
+ */
+export type ViewerFormat = 'h264' | 'mp4' | 'jpeg'
+
+/** A JPEG viewer with this much unsent skips frames until it has caught up: about two frames */
+const MAX_JPEG_BUFFERED = 256 * 1024
 
 /** A frame's length when the next one's time isn't known yet: 1/30 s */
 const DEFAULT_DURATION = TIMESCALE / 30
@@ -36,6 +42,8 @@ export interface ViewerEvents {
 	keyframe: []
 	/** The number of viewers changed */
 	viewers: [number]
+	/** Whether any viewer wants JPEG frames: the capture makes them only then */
+	jpeg: [boolean]
 }
 
 interface Viewer {
@@ -85,11 +93,25 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 				socket.destroy()
 				return
 			}
-			const format: ViewerFormat = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'h264'
+			const asked = url.searchParams.get('format')
+			const format: ViewerFormat = asked === 'mp4' || asked === 'jpeg' ? asked : 'h264'
 			this.#ws.handleUpgrade(request, socket, head, (ws) =>
 				this.#join(ws, format, (request.socket.remoteAddress ?? '').replace(/^::ffff:/, '')),
 			)
 		})
+	}
+
+	get jpegWanted(): boolean {
+		return [...this.#viewers].some((v) => v.format === 'jpeg')
+	}
+
+	/** One JPEG for every JPEG viewer that has caught up; the rest skip it */
+	pushJpeg(image: Uint8Array): void {
+		for (const viewer of this.#viewers) {
+			if (viewer.format !== 'jpeg' || viewer.socket.readyState !== viewer.socket.OPEN) continue
+			if (viewer.socket.bufferedAmount > MAX_JPEG_BUFFERED) continue
+			viewer.socket.send(image)
+		}
 	}
 
 	get count(): number {
@@ -114,7 +136,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 		let raw: Buffer | undefined
 		let nals: Uint8Array[] | undefined
 		for (const viewer of this.#viewers) {
-			if (viewer.socket.readyState !== viewer.socket.OPEN) continue
+			if (viewer.format === 'jpeg' || viewer.socket.readyState !== viewer.socket.OPEN) continue
 			if (viewer.waitingForKeyframe) {
 				if (!keyframe || !codec || !pps) continue
 				viewer.waitingForKeyframe = false
@@ -168,6 +190,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 		for (const viewer of this.#viewers) viewer.socket.terminate()
 		this.#viewers.clear()
 		this.emit('viewers', 0)
+		this.emit('jpeg', false)
 	}
 
 	#join(socket: WebSocket, format: ViewerFormat, address: string): void {
@@ -184,6 +207,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 		}
 		this.#viewers.add(viewer)
 		this.emit('viewers', this.#viewers.size)
+		if (format === 'jpeg') this.emit('jpeg', true)
 		this.emit('keyframe')
 		// The page reports how playback goes, once a second
 		socket.on('message', (data, binary) => {
@@ -198,6 +222,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 		socket.on('close', () => {
 			this.#viewers.delete(viewer)
 			this.emit('viewers', this.#viewers.size)
+			if (format === 'jpeg') this.emit('jpeg', this.jpegWanted)
 		})
 	}
 

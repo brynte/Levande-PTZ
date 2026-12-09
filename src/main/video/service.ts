@@ -53,6 +53,7 @@ export class VideoService extends EventEmitter<VideoEvents> {
 		super()
 		this.#server.on('status', () => this.#emit())
 		this.#server.on('keyframe', () => this.#toWindow('video:keyframe'))
+		this.#server.on('jpeg', (wanted) => this.#toWindow('video:jpeg', wanted))
 
 		const fromCapture = (event: IpcMainEvent | IpcMainInvokeEvent) =>
 			!!this.#window && event.sender === this.#window.webContents
@@ -65,6 +66,10 @@ export class VideoService extends EventEmitter<VideoEvents> {
 			this.#emit()
 		})
 		ipcMain.handle('video:config', (event) => (fromCapture(event) ? this.#settings : undefined))
+		ipcMain.on('video:jpeg-frame', (event, image: Uint8Array) => {
+			if (fromCapture(event)) this.#server.pushJpeg(image)
+		})
+		ipcMain.handle('video:jpeg-wanted', (event) => fromCapture(event) && this.#server.jpegWanted)
 	}
 
 	get status(): VideoStatus {
