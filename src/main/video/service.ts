@@ -22,6 +22,8 @@ export interface CaptureReport {
 	height?: number
 	/** Frames encoded per second, measured */
 	fps?: number
+	/** While browsers take JPEG: milliseconds from a frame's arrival to its JPEG going out, on average */
+	jpegMs?: number
 	error?: string
 	/** Capture devices the system offers, by name */
 	devices?: string[]

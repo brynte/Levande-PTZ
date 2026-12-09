@@ -114,6 +114,9 @@ async function start(config: VideoSettings): Promise<void> {
 
 		let encoded = 0
 		let since = performance.now()
+		/** JPEG: time from the frame's arrival to its bytes going out, summed over the last second */
+		let jpegMs = 0
+		let jpegs = 0
 		encoder = new VideoEncoder({
 			output: (chunk) => {
 				const data = new Uint8Array(chunk.byteLength)
@@ -128,7 +131,9 @@ async function start(config: VideoSettings): Promise<void> {
 						width,
 						height,
 						fps: Math.round((encoded * 1000) / (now - since)),
+						jpegMs: jpegs ? Math.round(jpegMs / jpegs) : undefined,
 					})
+					jpegMs = jpegs = 0
 					encoded = 0
 					since = now
 				}
@@ -151,12 +156,16 @@ async function start(config: VideoSettings): Promise<void> {
 		const makeJpeg = (frame: VideoFrame) => {
 			if (!jpegWanted || jpegBusy) return
 			jpegBusy = true
+			const began = performance.now()
 			jpegContext.drawImage(frame, 0, 0, jpegWidth, jpegHeight)
 			void jpegCanvas
 				.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY })
 				.then((blob) => blob.arrayBuffer())
 				.then((data) => {
-					if (!stale()) bridge.jpeg(new Uint8Array(data))
+					if (stale()) return
+					bridge.jpeg(new Uint8Array(data))
+					jpegMs += performance.now() - began
+					jpegs++
 				})
 				.catch(() => undefined)
 				.finally(() => (jpegBusy = false))

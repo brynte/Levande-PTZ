@@ -320,10 +320,17 @@ function jpegPlayer(): Player {
 	let frames = 0
 	let decoding = false
 	let waiting: ArrayBuffer | undefined
+	/** For the report: decode and draw time, gaps between arrivals, images skipped for a newer one */
+	let decodeMs = 0
+	let decoded = 0
+	let lastArrival = 0
+	let maxGap = 0
+	let skipped = 0
 	canvas.hidden = false
 
 	const decode = (data: ArrayBuffer) => {
 		decoding = true
+		const began = performance.now()
 		createImageBitmap(new Blob([data], { type: 'image/jpeg' }))
 			.then((image) => {
 				if (canvas.width !== image.width || canvas.height !== image.height) {
@@ -333,6 +340,8 @@ function jpegPlayer(): Player {
 				context.drawImage(image, 0, 0)
 				image.close()
 				frames++
+				decodeMs += performance.now() - began
+				decoded++
 				shown()
 			})
 			.catch(() => undefined)
@@ -347,8 +356,13 @@ function jpegPlayer(): Player {
 	return {
 		codec: () => undefined,
 		data(data) {
-			if (decoding) waiting = data
-			else decode(data)
+			const now = performance.now()
+			if (lastArrival) maxGap = Math.max(maxGap, now - lastArrival)
+			lastArrival = now
+			if (decoding) {
+				if (waiting) skipped++
+				waiting = data
+			} else decode(data)
 		},
 		stop() {
 			waiting = undefined
@@ -358,7 +372,16 @@ function jpegPlayer(): Player {
 			frames = 0
 			return out
 		},
-		report: () => ({ mode: 'jpeg', waiting: !!waiting }),
+		report() {
+			const out = {
+				mode: 'jpeg',
+				decodeMs: decoded ? Math.round(decodeMs / decoded) : null,
+				maxGapMs: Math.round(maxGap),
+				skipped,
+			}
+			decodeMs = decoded = maxGap = skipped = 0
+			return out
+		},
 	}
 }
 
