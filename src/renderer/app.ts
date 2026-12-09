@@ -7,6 +7,7 @@ import type { AxisMapping, ButtonAction, Layout, MotionChannel } from '../main/m
 import type { ControllerKind } from '../main/controllers/types.js'
 import type { ApiStatus } from '../main/api.js'
 import type { VideoStatus } from '../main/video/service.js'
+import type { NetworkInfo, NetworkStatus } from '../main/network.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
 
 declare global {
@@ -40,6 +41,7 @@ interface InitData {
 	version: string
 	apiStatus: ApiStatus
 	videoStatus: VideoStatus
+	networkStatus: NetworkStatus
 	videoSizes: { width: number; height: number }[]
 	videoRates: number[]
 }
@@ -57,6 +59,7 @@ let layouts: InitData['layouts']
 type Selection = { type: 'camera'; id: string } | { type: 'controller'; id: string } | { type: 'settings' } | undefined
 let apiStatus: ApiStatus
 let videoStatus: VideoStatus
+let networkStatus: NetworkStatus
 let videoSizes: InitData['videoSizes'] = []
 let videoRates: number[] = []
 let selection: Selection
@@ -162,13 +165,38 @@ function navButton(label: string, detail: string, active: boolean, dotId: string
 	return li
 }
 
+/** "10.168.121.131 · USB LAN": the address, and the network that reaches it */
+function cameraSubtitle(id: string, host: string): string {
+	const network = networkStatus.cameras[id]
+	return network ? `${host} · ${network.name}` : host
+}
+
+function networkLabel(n: NetworkInfo): string {
+	return `${n.name} · ${n.address}`
+}
+
+/** Under the IP address in the camera form: which network the saved address is reached over */
+function renderCameraNetwork(): void {
+	const camera = activeCamera()
+	const hint = $('#camera-network')
+	if (!camera || !camera.host) {
+		hint.textContent = ''
+		return
+	}
+	const network = networkStatus.cameras[camera.id]
+	if (network) hint.textContent = `Reached over ${networkLabel(network)}`
+	else if (/^\d+\.\d+\.\d+\.\d+$/.test(camera.host.trim()))
+		hint.textContent = 'Not on any network this computer is connected to'
+	else hint.textContent = ''
+}
+
 function renderSidebar(): void {
 	const cameras = $('#camera-list')
 	cameras.replaceChildren(
 		...settings.cameras.map((camera) =>
 			navButton(
 				camera.name,
-				kinds[camera.kind]?.serial ? camera.serialPath || 'Serial' : camera.host,
+				kinds[camera.kind]?.serial ? camera.serialPath || 'Serial' : cameraSubtitle(camera.id, camera.host),
 				selection?.type === 'camera' && selection.id === camera.id,
 				`camera:${camera.id}`,
 				() => select({ type: 'camera', id: camera.id }),
@@ -463,6 +491,7 @@ function renderCameraForm(): void {
 	field('profile').value = matchingProfile(camera)
 	showTransportFields(camera.kind)
 	void fillSerialPorts(camera.serialPath)
+	renderCameraNetwork()
 }
 
 function setupCameraForm(): void {
@@ -915,7 +944,7 @@ function videoDevices(): string[] {
 
 function renderVideoForm(force = false): void {
 	const v = settings.video
-	const source = JSON.stringify([v, videoDevices()])
+	const source = JSON.stringify([v, videoDevices(), networkStatus.networks])
 	if (source === videoFormSource && !force) return
 	videoFormSource = source
 	videoField('enabled').checked = v.enabled
@@ -932,6 +961,13 @@ function renderVideoForm(force = false): void {
 	videoField<HTMLSelectElement>('fps').value = String(v.fps)
 	videoField('bitrate').value = String(v.bitrate)
 	videoField('port').value = String(v.port)
+	// One entry per interface: an interface with two addresses is still one choice
+	const networks = [...new Map(networkStatus.networks.map((n) => [n.id, n])).values()]
+	const choices = [option('', 'All networks'), ...networks.map((n) => option(n.id, networkLabel(n)))]
+	if (v.network && !networks.some((n) => n.id === v.network))
+		choices.push(option(v.network, `${v.network} (not connected)`))
+	videoField<HTMLSelectElement>('network').replaceChildren(...choices)
+	videoField<HTMLSelectElement>('network').value = v.network
 }
 
 function renderVideoStatus(): void {
@@ -940,6 +976,7 @@ function renderVideoStatus(): void {
 	if (!settings.video.enabled) setPill(pill, '', 'Off')
 	else if (server.error) setPill(pill, 'bad', server.error)
 	else if (capture.state === 'error') setPill(pill, 'bad', 'Capture failed')
+	else if (server.networkMissing) setPill(pill, 'warn', `${server.networkMissing} not connected`)
 	else if (capture.state === 'running')
 		setPill(pill, 'good', `${server.clients} ${server.clients === 1 ? 'viewer' : 'viewers'}`)
 	else setPill(pill, 'warn', 'Starting…')
@@ -948,7 +985,9 @@ function renderVideoStatus(): void {
 	if (settings.video.enabled && capture.state === 'running' && capture.device)
 		detail.push(`${capture.device}: ${capture.width} × ${capture.height}, ${capture.fps ?? 0} fps`)
 	if (settings.video.enabled && capture.error) detail.push(capture.error)
-	if (settings.video.enabled && server.listening) detail.push('Open one of these in the player:')
+	if (settings.video.enabled && server.networkMissing)
+		detail.push(`The stream waits for ${server.networkMissing}; pick another network or connect it`)
+	else if (settings.video.enabled && server.listening) detail.push('Open one of these in the player:')
 	$('#video-detail').textContent = detail.join('. ')
 
 	const urls = settings.video.enabled && server.listening ? server.urls : []
@@ -985,6 +1024,7 @@ function setupVideoForm(): void {
 			fps: Number(videoField<HTMLSelectElement>('fps').value),
 			bitrate: Number(videoField('bitrate').value),
 			port: Number(videoField('port').value),
+			network: videoField<HTMLSelectElement>('network').value,
 		})
 	})
 	navigator.mediaDevices?.addEventListener('devicechange', () => void findLocalDevices())
@@ -1053,6 +1093,7 @@ async function main(): Promise<void> {
 	layouts = init.layouts
 	apiStatus = init.apiStatus
 	videoStatus = init.videoStatus
+	networkStatus = init.networkStatus
 	videoSizes = init.videoSizes
 	videoRates = init.videoRates
 	$('#version').textContent = `v${init.version}`
@@ -1078,6 +1119,13 @@ async function main(): Promise<void> {
 			renderVideoForm()
 			renderVideoStatus()
 		}
+	})
+
+	api.on('network-status', (payload) => {
+		networkStatus = payload as NetworkStatus
+		renderSidebar()
+		renderCameraNetwork()
+		if (selection?.type === 'settings') renderVideoForm()
 	})
 
 	api.on('camera-action', (payload) => {

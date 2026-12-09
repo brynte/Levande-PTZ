@@ -9,8 +9,8 @@
 import { EventEmitter } from 'node:events'
 import dgram from 'node:dgram'
 import net from 'node:net'
-import os from 'node:os'
 import { randomBytes } from 'node:crypto'
+import { listNetworks, networkName } from '../network.js'
 import { fmtp, NAL_IDR, NAL_PPS, NAL_SPS, nalType, RTP_CLOCK, RtpPacketizer, splitAnnexB } from './h264.js'
 
 export const STREAM_PATH = 'live'
@@ -21,8 +21,10 @@ const MAX_BUFFERED = 2 * 1024 * 1024
 
 export interface RtspStatus {
 	listening: boolean
-	/** One per network address of this computer */
+	/** One per network address the stream is offered on */
 	urls: string[]
+	/** The chosen network is not connected: players can't reach the stream until it is */
+	networkMissing: string | undefined
 	clients: number
 	error: string | undefined
 }
@@ -62,7 +64,9 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	readonly #clients = new Map<string, Client>()
 	#sps: Uint8Array | undefined
 	#pps: Uint8Array | undefined
-	#status: RtspStatus = { listening: false, urls: [], clients: 0, error: undefined }
+	#status: RtspStatus = { listening: false, urls: [], networkMissing: undefined, clients: 0, error: undefined }
+	/** The interface to offer the stream on; empty = every one */
+	#network = ''
 	#sweep: ReturnType<typeof setInterval> | undefined
 
 	get status(): RtspStatus {
@@ -72,6 +76,29 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	/** Whether a player could be told what the stream is: the parameter sets have arrived */
 	get ready(): boolean {
 		return !!this.#sps && !!this.#pps
+	}
+
+	/** Offer the stream on one network only (an interface such as "en0"), or on all with "" */
+	setNetwork(network: string): void {
+		this.#network = network
+		for (const client of this.#clients.values()) if (!this.#allowed(client.socket)) client.socket.destroy()
+		if (this.#server) this.#refreshUrls()
+	}
+
+	#allowed(socket: net.Socket): boolean {
+		if (!this.#network) return true
+		const local = (socket.localAddress ?? '').replace(/^::ffff:/, '')
+		// The computer itself may always watch
+		if (local === '127.0.0.1') return true
+		return listNetworks().some((n) => n.id === this.#network && n.address === local)
+	}
+
+	#refreshUrls(): void {
+		const offered = listNetworks().filter((n) => !this.#network || n.id === this.#network)
+		const current = offered.map((n) => `rtsp://${n.address}:${this.#port}/${STREAM_PATH}`)
+		const missing = this.#network && offered.length === 0 ? networkName(this.#network) : undefined
+		if (current.join() !== this.#status.urls.join() || missing !== this.#status.networkMissing)
+			this.#setStatus({ urls: current, networkMissing: missing })
 	}
 
 	async start(port: number): Promise<void> {
@@ -92,7 +119,8 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 			this.#server = server
 			this.#port = (server.address() as net.AddressInfo).port
 			this.#sweep = setInterval(() => this.#dropIdle(), 5000)
-			this.#setStatus({ listening: true, urls: urls(this.#port), error: undefined })
+			this.#setStatus({ listening: true, error: undefined })
+			this.#refreshUrls()
 		} catch (e) {
 			await this.stop()
 			const message = (e as NodeJS.ErrnoException).code === 'EADDRINUSE' ? `Port ${port} is in use` : String(e)
@@ -114,7 +142,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 		this.#udp = undefined
 		if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
 		this.#sps = this.#pps = undefined
-		this.#setStatus({ listening: false, urls: [], clients: 0 })
+		this.#setStatus({ listening: false, urls: [], networkMissing: undefined, clients: 0 })
 	}
 
 	/** One encoded frame, Annex B, with its capture time in microseconds */
@@ -161,8 +189,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 
 	#dropIdle(): void {
 		// Networks come and go (a cable pulled, another Wi-Fi): keep the addresses current
-		const current = urls(this.#port)
-		if (current.join() !== this.#status.urls.join()) this.#setStatus({ urls: current })
+		this.#refreshUrls()
 		const now = Date.now()
 		for (const [session, client] of this.#clients) {
 			// Over TCP the connection itself says when the player leaves
@@ -174,6 +201,11 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	}
 
 	#connection(socket: net.Socket): void {
+		// Came in over another network than the one chosen
+		if (!this.#allowed(socket)) {
+			socket.destroy()
+			return
+		}
 		socket.setNoDelay(true)
 		let buffer = Buffer.alloc(0)
 		const sessions = new Set<string>()
@@ -374,16 +406,4 @@ function bindUdp(): Promise<dgram.Socket> {
 			resolve(socket)
 		})
 	})
-}
-
-/** The stream's address on each of this computer's IPv4 networks */
-export function urls(port: number): string[] {
-	const out: string[] = []
-	for (const addresses of Object.values(os.networkInterfaces())) {
-		for (const a of addresses ?? []) {
-			if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
-				out.push(`rtsp://${a.address}:${port}/${STREAM_PATH}`)
-		}
-	}
-	return out
 }

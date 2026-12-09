@@ -24,6 +24,7 @@ import { ApiServer } from './api.js'
 import { discover } from './onvif/discovery.js'
 import { Updater } from './updater.js'
 import { VideoService } from './video/service.js'
+import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 
 // Lets a test run use its own settings instead of the real ones
@@ -192,6 +193,16 @@ function editController(e: Engine, id: string, change: (c: Settings['controllers
 	})
 }
 
+function networkStatus(settings: Settings): NetworkStatus {
+	const networks = listNetworks()
+	const cameras: Record<string, NetworkInfo> = {}
+	for (const camera of settings.cameras) {
+		const network = camera.host ? networkFor(camera.host, networks) : undefined
+		if (network) cameras[camera.id] = network
+	}
+	return { networks, cameras }
+}
+
 function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, videoService: VideoService): void {
 	ipcMain.handle('init', () => ({
 		settings: e.settings,
@@ -206,7 +217,20 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		videoStatus: videoService.status,
 		videoSizes: VIDEO_SIZES,
 		videoRates: VIDEO_RATES,
+		networkStatus: networkStatus(e.settings),
 	}))
+
+	// Networks come and go (a cable pulled, another Wi-Fi): tell the window when they change
+	let lastNetworks = ''
+	const sendNetworks = () => {
+		const status = networkStatus(e.settings)
+		const text = JSON.stringify(status)
+		if (text === lastNetworks) return
+		lastNetworks = text
+		send('network-status', status)
+	}
+	setInterval(sendNetworks, 3000).unref()
+	e.on('settings', sendNetworks)
 
 	ipcMain.handle('api:save', (_event, config: Partial<Settings['api']>) =>
 		e.updateSettings((s) => {

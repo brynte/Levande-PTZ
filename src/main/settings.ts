@@ -46,6 +46,8 @@ export interface VideoSettings {
 	/** Megabits per second */
 	bitrate: number
 	port: number
+	/** The interface players reach the stream on, e.g. "en0"; empty = every network */
+	network: string
 }
 
 export const VIDEO_SIZES = [
@@ -64,6 +66,7 @@ export const DEFAULT_VIDEO: VideoSettings = {
 	fps: 30,
 	bitrate: 4,
 	port: 8554,
+	network: '',
 }
 
 export function sanitiseVideo(raw: Partial<VideoSettings> | undefined): VideoSettings {
@@ -77,6 +80,7 @@ export function sanitiseVideo(raw: Partial<VideoSettings> | undefined): VideoSet
 		fps: VIDEO_RATES.includes(v.fps as (typeof VIDEO_RATES)[number]) ? v.fps! : DEFAULT_VIDEO.fps,
 		bitrate: num(v.bitrate, DEFAULT_VIDEO.bitrate, 0.5, 20),
 		port: Math.round(num(v.port, DEFAULT_VIDEO.port, 1024, 65535)),
+		network: str(v.network, DEFAULT_VIDEO.network),
 	}
 }
 

@@ -30,7 +30,7 @@ const api = {
 	sendGamepads: (pads: unknown) => ipcRenderer.send('gamepads', pads),
 
 	on: (
-		channel: 'state' | 'settings' | 'api-status' | 'video-status' | 'camera-action',
+		channel: 'state' | 'settings' | 'api-status' | 'video-status' | 'network-status' | 'camera-action',
 		listener: (payload: unknown) => void,
 	) => {
 		const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload)

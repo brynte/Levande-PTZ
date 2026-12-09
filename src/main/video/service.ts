@@ -82,6 +82,7 @@ export class VideoService extends EventEmitter<VideoEvents> {
 			return
 		}
 
+		this.#server.setNetwork(video.network)
 		if (!this.#server.status.listening || previous?.port !== video.port) await this.#server.start(video.port)
 
 		if (!(await this.#cameraAllowed())) {
@@ -96,7 +97,9 @@ export class VideoService extends EventEmitter<VideoEvents> {
 			return
 		}
 
-		const changed = JSON.stringify({ ...previous, port: 0 }) !== JSON.stringify({ ...video, port: 0 })
+		// Only what the capture window uses: port and network are the server's
+		const changed =
+			JSON.stringify({ ...previous, port: 0, network: '' }) !== JSON.stringify({ ...video, port: 0, network: '' })
 		if (!this.#window) this.#openWindow()
 		else if (changed) this.#toWindow('video:config', video)
 	}
