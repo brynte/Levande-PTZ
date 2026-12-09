@@ -1,5 +1,5 @@
 /*
- * PTZ Pilot
+ * Levande PTZ
  * The computer's networks, by name, so the user can say which one the video goes out on
  * and see which one reaches each camera.
  */

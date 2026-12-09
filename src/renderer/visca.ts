@@ -119,9 +119,7 @@ function renderControl(control: ViscaControl): HTMLElement {
 
 	switch (control.kind) {
 		case 'buttons':
-			control.buttons.forEach((b, i) =>
-				controls.append(button(b.label, () => send(control.id, i))),
-			)
+			control.buttons.forEach((b, i) => controls.append(button(b.label, () => send(control.id, i))))
 			break
 		case 'choice': {
 			const current = values[control.id]
@@ -161,7 +159,11 @@ function renderControl(control: ViscaControl): HTMLElement {
 			const set = () => {
 				const n = parseValue(input.value, control)
 				if (Number.isInteger(n)) void send(control.id, n)
-				else showError(row, `Give a ${control.hex ? 'hex ' : ''}number from ${show(control.min, control)} to ${show(control.max, control)}`)
+				else
+					showError(
+						row,
+						`Give a ${control.hex ? 'hex ' : ''}number from ${show(control.min, control)} to ${show(control.max, control)}`,
+					)
 			}
 			input.addEventListener('keydown', (e) => e.key === 'Enter' && set())
 			controls.append(input, button('Set', set))
@@ -281,9 +283,7 @@ async function start(): Promise<void> {
 	renderSections()
 	void readAll()
 
-	$<HTMLSelectElement>('#camera').addEventListener('change', (e) =>
-		selectCamera((e.target as HTMLSelectElement).value),
-	)
+	$<HTMLSelectElement>('#camera').addEventListener('change', (e) => selectCamera((e.target as HTMLSelectElement).value))
 	$('#read').addEventListener('click', () => void readAll())
 	api.on('visca-camera', (id) => selectCamera(id as string))
 	api.on('settings', (next) => {

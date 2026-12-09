@@ -19,7 +19,15 @@
  */
 import { EventEmitter } from 'node:events'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
-import { GAIN_VISCA_ONLY, VISCA_ONLY, NO_TALLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
+import {
+	GAIN_VISCA_ONLY,
+	VISCA_ONLY,
+	NO_TALLY,
+	type CameraCommand,
+	type CameraConfig,
+	type CameraLink,
+	type LinkEvents,
+} from '../visca/camera.js'
 
 /** A dome is channel 1. An NVR passes PTZ through on the channel the camera is plugged into. */
 export const CHANNEL = 1
@@ -228,7 +236,7 @@ export function authFailure(body: string, previousBackoff: number): { backoff: n
 		backoff,
 		error:
 			`The camera rejected the user name or password${left}. Hikvision locks the account after a few ` +
-			`failed logins, so PTZ Pilot waits ${minutes(backoff)} before trying again, or until the camera is saved.`,
+			`failed logins, so Levande PTZ waits ${minutes(backoff)} before trying again, or until the camera is saved.`,
 	}
 }
 

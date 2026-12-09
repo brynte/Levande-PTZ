@@ -6,14 +6,14 @@
 			http-equiv="Content-Security-Policy"
 			content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
 		/>
-		<title>PTZ Pilot</title>
+		<title>Levande PTZ</title>
 		<link rel="stylesheet" href="styles.css" />
 	</head>
 	<body>
 		<aside class="sidebar">
 			<header class="brand">
 				<img src="../../assets/icon.png" alt="" class="brand-icon" />
-				<span class="brand-name">PTZ Pilot</span>
+				<span class="brand-name">Levande PTZ</span>
 			</header>
 
 			<section>
@@ -35,7 +35,9 @@
 				<button id="open-settings" class="button secondary small">Settings</button>
 				<span id="version" class="version"></span>
 			</footer>
-			<p class="credit">Built by <a href="https://josephadams.dev" target="_blank" rel="noopener">Joseph Adams</a></p>
+			<p class="credit">
+				Based on PTZ Pilot by <a href="https://josephadams.dev" target="_blank" rel="noopener">Joseph Adams</a>
+			</p>
 		</aside>
 
 		<main>
@@ -168,7 +170,7 @@
 				<section class="panel" id="camera-panels-panel">
 					<h2>Control panels</h2>
 					<p class="muted">
-						Lets a Panasonic AW-RP60, Canon RC-IP100 or Sony RM-IP500 drive this camera through PTZ Pilot. Give the
+						Lets a Panasonic AW-RP60, Canon RC-IP100 or Sony RM-IP500 drive this camera through Levande PTZ. Give the
 						camera one of this computer's IP addresses here, and enter that address as the camera's address in the
 						controller. Each camera needs an address of its own: add more in the system's network settings (duplicate
 						the network service and give it a manual address).
@@ -372,7 +374,7 @@
 			</div>
 
 			<div id="empty-view" class="empty-view" hidden>
-				<h1>Welcome to PTZ Pilot</h1>
+				<h1>Welcome to Levande PTZ</h1>
 				<p>Add a camera, then connect a controller: a gamepad, or a DJI drone remote over USB.</p>
 				<button id="empty-add-camera" class="button">Add camera</button>
 			</div>

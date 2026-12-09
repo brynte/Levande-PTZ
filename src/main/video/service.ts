@@ -106,7 +106,7 @@ export class VideoService extends EventEmitter<VideoEvents> {
 				state: 'error',
 				error: `Camera access is off: allow ${
 					// Run from source the permission belongs to Electron, or to whatever launched it
-					app.isPackaged ? 'PTZ Pilot' : 'Electron (or the terminal or app you started it from)'
+					app.isPackaged ? 'Levande PTZ' : 'Electron (or the terminal or app you started it from)'
 				} under Privacy & Security → Camera, then turn video on again`,
 			}
 			this.#emit()

@@ -1,5 +1,5 @@
 /*
- * PTZ Pilot
+ * Levande PTZ
  * Fragmented MP4 for browsers without WebCodecs (they only offer it on HTTPS or localhost):
  * Media Source Extensions play an init segment, then one fragment per frame.
  */
@@ -170,7 +170,7 @@ export function initSegment(sps: Uint8Array, pps: Uint8Array): Buffer {
 	const mdia = box(
 		'mdia',
 		fullBox('mdhd', 0, 0, u32(0), u32(0), u32(TIMESCALE), u32(0), u16(0x55c4), u16(0)),
-		fullBox('hdlr', 0, 0, u32(0), Buffer.from('vide'), Buffer.alloc(12), Buffer.from('PTZ Pilot\0')),
+		fullBox('hdlr', 0, 0, u32(0), Buffer.from('vide'), Buffer.alloc(12), Buffer.from('Levande PTZ\0')),
 		minf,
 	)
 	const tkhd = fullBox(

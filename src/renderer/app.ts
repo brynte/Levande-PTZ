@@ -193,7 +193,12 @@ function renderFollow(): void {
 	const seen = new Set<string>()
 	for (const p of panelStatus?.picks ?? []) {
 		seen.add(`panel:${p.address}`)
-		options.push(new Option(`${PANEL_NAMES[p.protocol]} panel ${p.address} (now ${cameraName(p.cameraId) ?? '?'})`, `panel:${p.address}`))
+		options.push(
+			new Option(
+				`${PANEL_NAMES[p.protocol]} panel ${p.address} (now ${cameraName(p.cameraId) ?? '?'})`,
+				`panel:${p.address}`,
+			),
+		)
 	}
 	if (settings.tally.follow && !seen.has(settings.tally.follow))
 		options.push(new Option(`Panel ${settings.tally.follow.slice(6)} (not seen since start)`, settings.tally.follow))
@@ -209,7 +214,8 @@ function renderCameraPanels(camera: CameraConfig): void {
 		Object.entries(settings.panels).find(([id, a]) => a === address && id !== camera.id)?.[0]
 	const options = [new Option('None', '')]
 	const addresses = [...localAddresses]
-	if (current && !addresses.some((a) => a.address === current)) addresses.push({ address: current, name: 'not on this computer' })
+	if (current && !addresses.some((a) => a.address === current))
+		addresses.push({ address: current, name: 'not on this computer' })
 	for (const { address, name } of addresses) {
 		const other = owner(address)
 		options.push(new Option(`${address} (${name})${other ? ` – now ${cameraName(other)}` : ''}`, address))
@@ -245,8 +251,7 @@ function renderCameraTally(camera: CameraConfig): void {
 	const current = settings.tally.inputs[camera.id] ?? 0
 	const inputs = [...tallyStatus.inputs]
 	if (current && !inputs.some((i) => i.id === current)) inputs.push({ id: current, name: '' })
-	if (!tallyStatus.connected && !inputs.length)
-		for (let id = 1; id <= 20; id++) inputs.push({ id, name: '' })
+	if (!tallyStatus.connected && !inputs.length) for (let id = 1; id <= 20; id++) inputs.push({ id, name: '' })
 	select.replaceChildren(
 		new Option('None', '0'),
 		...inputs.map((i) => new Option(i.name ? `${i.id}: ${i.name}` : `Input ${i.id}`, String(i.id))),
@@ -785,7 +790,9 @@ function renderLayoutPicker(c: ControllerSettings): void {
 	// A saved layout matches when every axis is as saved, tuning too; a built-in one on the actions alone
 	const same = (a: AxisMapping | undefined, b: AxisMapping | undefined) =>
 		JSON.stringify(a ?? { action: 'none' }) === JSON.stringify(b ?? { action: 'none' })
-	const savedMatch = saved.find((l) => axisIds.every((axis) => (l.axes[axis] ? same(l.axes[axis], c.axes[axis]) : c.axes[axis].action === 'none')))
+	const savedMatch = saved.find((l) =>
+		axisIds.every((axis) => (l.axes[axis] ? same(l.axes[axis], c.axes[axis]) : c.axes[axis].action === 'none')),
+	)
 	select.value = savedMatch
 		? `saved:${savedMatch.id}`
 		: (options.find(([, l]) => axisIds.every((axis) => (l.actions[axis] ?? 'none') === c.axes[axis].action))?.[0] ?? '')
@@ -1080,7 +1087,7 @@ function renderTallySettings(): void {
 	if (source !== tallyFormSource) {
 		tallyFormSource = source
 		tallyHostField().value = settings.tally.atemHost
-		const options = [new Option('Nothing: leave the ATEM\'s outputs alone', '0')]
+		const options = [new Option("Nothing: leave the ATEM's outputs alone", '0')]
 		for (let i = 1; i <= count; i++) options.push(new Option(`Aux ${i}`, String(i)))
 		tallyAuxField().replaceChildren(...options)
 		tallyAuxField().value = String(settings.tally.aux)

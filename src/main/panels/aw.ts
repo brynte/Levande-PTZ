@@ -1,6 +1,6 @@
 /**
  * The camera side of Panasonic's AW protocol, for a Panasonic remote controller (AW-RP60 and the
- * like) that takes PTZ Pilot for one of its cameras. Requests come as HTTP GETs:
+ * like) that takes Levande PTZ for one of its cameras. Requests come as HTTP GETs:
  *
  * - `/cgi-bin/aw_ptz?cmd=#PTS5050&res=1` (pan/tilt and lens, commands starting with #)
  * - `/cgi-bin/aw_cam?cmd=QID&res=1` (camera settings, commands with a colon before the data)
@@ -8,7 +8,7 @@
  * - `/cgi-bin/man_session?command=get` and `/live/camdata.html`
  *
  * Each command is answered with its echo: the first letter in lower case for #-commands
- * (`#PTS5050` → `pTS5050`), the same text for camera commands. Anything PTZ Pilot can't do is
+ * (`#PTS5050` → `pTS5050`), the same text for camera commands. Anything Levande PTZ can't do is
  * answered `eR1:<name>` or `ER1:<name>` (unsupported), as a camera would.
  *
  * Speeds are two digits centred on 50 (01-49 one way, 51-99 the other), becoming fractions of the
@@ -16,7 +16,7 @@
  */
 import type { CameraCommand, Motion } from '../visca/camera.js'
 
-/** What PTZ Pilot answers as, so the controller treats it as a camera with every function */
+/** What Levande PTZ answers as, so the controller treats it as a camera with every function */
 export const AW_MODEL = 'AW-UE150'
 export const AW_VERSION = 'V01.00'
 
@@ -67,7 +67,7 @@ const two = (n: number) => String(n).padStart(2, '0')
 const ok = (reply: string, more: Partial<PanelAnswer> = {}): PanelAnswer => ({ reply, ...more })
 
 /** The name of a command, for an error: the letters after # (or before the colon) */
-const nameOf = (cmd: string) => (cmd.startsWith('#') ? cmd.slice(1).match(/^[A-Z]+/i)?.[0] ?? '' : cmd.split(':')[0]!)
+const nameOf = (cmd: string) => (cmd.startsWith('#') ? (cmd.slice(1).match(/^[A-Z]+/i)?.[0] ?? '') : cmd.split(':')[0]!)
 
 /** Answer one `cmd` sent to aw_ptz or aw_cam */
 export function answerAw(cgi: 'aw_ptz' | 'aw_cam', cmd: string, state: AwState): PanelAnswer {
@@ -86,7 +86,7 @@ function answerPtz(cmd: string, state: AwState): PanelAnswer {
 	if ((m = cmd.match(/^#F(\d\d)$/))) return ok(`fS${m[1]}`, { motion: { focus: speedFraction(m[1]!) } })
 	if ((m = cmd.match(/^#R(\d\d)$/))) {
 		state.preset = Number(m[1])
-		// The camera answers at once and posts q<nn> when it gets there; PTZ Pilot can't tell when
+		// The camera answers at once and posts q<nn> when it gets there; Levande PTZ can't tell when
 		return ok(`s${m[1]}`, { command: { type: 'presetRecall', preset: state.preset }, notify: [`q${m[1]}`] })
 	}
 	if ((m = cmd.match(/^#M(\d\d)$/))) {
@@ -145,7 +145,7 @@ function answerCam(cmd: string, state: AwState): PanelAnswer {
 	return ok(`ER1:${nameOf(cmd)}`)
 }
 
-/** Everything a controller reads in one go at the start: what PTZ Pilot can say for certain */
+/** Everything a controller reads in one go at the start: what Levande PTZ can say for certain */
 export function awCamData(state: AwState): string {
 	return [
 		'p1',

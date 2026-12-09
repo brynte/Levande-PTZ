@@ -12,7 +12,14 @@
  */
 import { EventEmitter } from 'node:events'
 import { createHash, randomBytes } from 'node:crypto'
-import { GAIN_VISCA_ONLY, VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
+import {
+	GAIN_VISCA_ONLY,
+	VISCA_ONLY,
+	type CameraCommand,
+	type CameraConfig,
+	type CameraLink,
+	type LinkEvents,
+} from '../visca/camera.js'
 
 const BASE_PATH = '/-wvhttp-01-/'
 const CONTROL = 'control.cgi'

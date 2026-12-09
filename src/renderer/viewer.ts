@@ -1,5 +1,5 @@
 /*
- * PTZ Pilot
+ * Levande PTZ
  * The browser viewer. Where the browser offers WebCodecs (HTTPS, localhost) it decodes the H.264
  * frames itself and draws each one as it comes out; elsewhere (plain http to an address on the
  * network) it plays fragmented MP4 through Media Source Extensions and keeps to the live edge.
@@ -36,7 +36,7 @@ interface Player {
 	stop(): void
 	/** Picture size, and frames shown since last asked */
 	stats(): { width: number; height: number; frames: number }
-	/** How playback goes, sent back to PTZ Pilot (its /stats page) */
+	/** How playback goes, sent back to Levande PTZ (its /stats page) */
 	report(): Record<string, unknown>
 }
 
@@ -448,7 +448,7 @@ function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 			player.stop()
 			if (socket !== current) return
 			socket = undefined
-			show('Lost the connection to PTZ Pilot. Trying again…')
+			show('Lost the connection to Levande PTZ. Trying again…')
 			retry = setTimeout(open, 1000)
 		}
 	}

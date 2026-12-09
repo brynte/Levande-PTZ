@@ -1,6 +1,6 @@
-# PTZ Pilot WebSocket API
+# Levande PTZ WebSocket API
 
-PTZ Pilot runs a WebSocket server for remote control and telemetry — the Companion module uses it,
+Levande PTZ runs a WebSocket server for remote control and telemetry — the Companion module uses it,
 and anything else that speaks WebSockets can too.
 
 - **Address:** `ws://127.0.0.1:8765` by default. The port, and whether other computers may connect,
@@ -11,7 +11,7 @@ and anything else that speaks WebSockets can too.
 There is no authentication. By default only this computer can connect; allow other computers only on
 a network you trust.
 
-## Messages from PTZ Pilot
+## Messages from Levande PTZ
 
 ### `hello`
 

@@ -2,7 +2,7 @@
  * The camera side of Canon's XC protocol, for a Canon remote controller (RC-IP100) that takes PTZ
  * Pilot for one of its cameras: HTTP GETs under `/-wvhttp-01-/`.
  *
- * Canon's camera-side documentation isn't public, so this answers what PTZ Pilot's own XC client
+ * Canon's camera-side documentation isn't public, so this answers what Levande PTZ's own XC client
  * sends (see ../canon/xc.ts) and the obvious neighbours. Everything a controller sends is logged
  * by the panel server, so what is missing shows up there.
  */
@@ -99,7 +99,7 @@ export function answerXc(path: string, params: URLSearchParams, state: XcState):
 	return answer
 }
 
-/** info.cgi: `key:=value` lines, for the items asked for (`item=a,b`) or all PTZ Pilot knows */
+/** info.cgi: `key:=value` lines, for the items asked for (`item=a,b`) or all Levande PTZ knows */
 function xcInfo(params: URLSearchParams, state: XcState): string {
 	const items: Record<string, string> = {
 		'c.1.type': XC_MODEL,

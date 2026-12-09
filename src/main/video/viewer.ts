@@ -1,5 +1,5 @@
 /*
- * PTZ Pilot
+ * Levande PTZ
  * The stream in a browser: a page that takes the encoded frames over a WebSocket and decodes
  * them itself (WebCodecs), so no player holds back a buffer. Served on the RTSP port, which
  * hands over every connection that opens with an HTTP request.

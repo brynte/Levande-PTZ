@@ -1,5 +1,5 @@
 /**
- * ONVIF over SOAP 1.2: the requests PTZ Pilot sends and the few answers it reads. Everything here
+ * ONVIF over SOAP 1.2: the requests Levande PTZ sends and the few answers it reads. Everything here
  * is pure string building and regex reading, so it can be tested without a camera.
  *
  * - Device service (`tds`): the clock, and where the other services live

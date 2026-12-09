@@ -1,57 +1,19 @@
-name: Build and Release
+name: Test
 
+# Releases are built on a Mac and published to Planen's Nedladdningar by scripts/publish-mac.sh
 on:
   push:
-    tags:
-      - 'v*.*.*' # Trigger on version tags like v1.0.0
-
-# The repository's default token is read-only; publishing a release needs write
-permissions:
-  contents: write
+    branches: [main]
+  pull_request:
 
 jobs:
-  build_mac:
-    name: Build macOS
+  test:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Test
-        run: npm test
-
-      - name: Import Apple Developer Certificate
-        env:
-          DEVELOPER_ID_CERT: ${{ secrets.DEVELOPER_ID_CERT }}
-          DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
-        run: |
-          echo "$DEVELOPER_ID_CERT" | base64 --decode > developer_id_certificate.p12
-          security create-keychain -p "" build.keychain
-          security default-keychain -s build.keychain
-          security unlock-keychain -p "" build.keychain
-          security import developer_id_certificate.p12 -k build.keychain -P "$DEVELOPER_ID_CERT_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" build.keychain
-          rm developer_id_certificate.p12
-
-      # electron-builder uploads each arch in parallel; without an existing release,
-      # both uploads create their own draft
-      - name: Create draft release
-        run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes ""
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build, sign, notarize and release
-        run: npm run build && npx electron-builder --mac --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - run: npm ci
+      - run: npm test

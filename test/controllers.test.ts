@@ -255,7 +255,10 @@ test('RC Pro buttons: getevent lines from the DJI joystick, and nothing from oth
 	assert.equal(parser.buttons.fiveUp, false)
 	feed(['/dev/input/event8: EV_ABS       ABS_HAT0X            00000001'])
 	assert.equal(parser.buttons.fiveRight, true)
-	feed(['/dev/input/event8: EV_KEY       BTN_GAMEPAD          DOWN', '/dev/input/event8: EV_KEY       KEY_BACK             DOWN'])
+	feed([
+		'/dev/input/event8: EV_KEY       BTN_GAMEPAD          DOWN',
+		'/dev/input/event8: EV_KEY       KEY_BACK             DOWN',
+	])
 	assert.equal(parser.buttons.rightButton, true)
 	assert.equal(parser.buttons.leftButton, true)
 	// The wheels arrive over USB, not here

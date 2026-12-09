@@ -194,7 +194,12 @@ test('an RC Pro starts with camera switching, gain, focus and presets on its but
 	const { RC_PRO_BUTTONS } = await import('../src/main/controllers/android-buttons.js')
 	const { DJI_RC_PRO_AXES } = await import('../src/main/controllers/dji.js')
 	const axes = DJI_RC_PRO_AXES.map((a) => a.id)
-	const buttons = defaultButtons('dji', axes, RC_PRO_BUTTONS.map((b) => b.id), defaultLayout('dji', axes))
+	const buttons = defaultButtons(
+		'dji',
+		axes,
+		RC_PRO_BUTTONS.map((b) => b.id),
+		defaultLayout('dji', axes),
+	)
 	assert.deepEqual(buttons.record, { type: 'nextCamera' })
 	assert.deepEqual(buttons.shutter, { type: 'previousCamera' })
 	assert.deepEqual(buttons.fiveUp, { type: 'gain', direction: 1 })
@@ -203,7 +208,15 @@ test('an RC Pro starts with camera switching, gain, focus and presets on its but
 	assert.deepEqual(defaultButtons('dji', axes, [], defaultLayout('dji', axes)), {})
 	// Gain survives the settings file
 	const settings = sanitiseSettings({
-		controllers: [{ id: 'dji:x', kind: 'dji', name: 'DJI RC Pro', axes: {}, buttons: { fiveDown: { type: 'gain', direction: -1 } } }],
+		controllers: [
+			{
+				id: 'dji:x',
+				kind: 'dji',
+				name: 'DJI RC Pro',
+				axes: {},
+				buttons: { fiveDown: { type: 'gain', direction: -1 } },
+			},
+		],
 	} as never)
 	assert.deepEqual(settings.controllers[0].buttons.fiveDown, { type: 'gain', direction: -1 })
 })
@@ -220,4 +233,13 @@ test('saved layouts: kept with their tuning, unknown kinds and empty ones droppe
 	assert.equal(s.savedLayouts[0]!.name, 'Mine')
 	assert.equal(s.savedLayouts[0]!.axes.rightX!.action, 'pan')
 	assert.equal(s.savedLayouts[0]!.axes.rightX!.curve, 2.5)
+})
+
+test('update check: yy.m.N versions compare number by number', async () => {
+	const { newer, notesHtml } = await import('../src/main/versions.js')
+	assert.equal(newer('26.12.2', '26.12.1'), true)
+	assert.equal(newer('26.12.10', '26.12.9'), true)
+	assert.equal(newer('26.12.1', '1.1.0'), true)
+	assert.equal(newer('26.12.1', '26.12.1'), false)
+	assert.equal(notesHtml('Ett\n\n<b>Två</b>\n'), '<ul><li>Ett</li><li>&lt;b&gt;Två&lt;/b&gt;</li></ul>')
 })

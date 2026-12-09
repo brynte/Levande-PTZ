@@ -1,7 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { VISCA_CATALOGUE, decodeAnswer, findControl, fromNibbles, levelBytes, parseHex } from '../src/main/visca/catalogue.js'
-import { controlBytes, readControls, sendControl, sendRaw, stopAfter, type PanelEngine } from '../src/main/visca/panel.js'
+import {
+	VISCA_CATALOGUE,
+	decodeAnswer,
+	findControl,
+	fromNibbles,
+	levelBytes,
+	parseHex,
+} from '../src/main/visca/catalogue.js'
+import {
+	controlBytes,
+	readControls,
+	sendControl,
+	sendRaw,
+	stopAfter,
+	type PanelEngine,
+} from '../src/main/visca/panel.js'
 import type { CameraCommand } from '../src/main/visca/camera.js'
 
 test('VISCA catalogue: ids are unique and every message fits', () => {
@@ -12,8 +26,10 @@ test('VISCA catalogue: ids are unique and every message fits', () => {
 		if ('inquiry' in c && c.inquiry) messages.push(c.inquiry)
 		if (c.kind === 'buttons') messages.push(...c.buttons.map((b) => b.bytes))
 		if (c.kind === 'choice') messages.push(...c.options.map((o) => o.bytes))
-		if (c.kind === 'level') messages.push(levelBytes(c, c.min), levelBytes(c, c.max), ...(c.steps ?? []).map((s) => s.bytes))
-		for (const m of messages) assert.ok(m.length >= 2 && m.length <= 14 && m.every((b) => b >= 0 && b < 0xff), `${c.id}: ${m}`)
+		if (c.kind === 'level')
+			messages.push(levelBytes(c, c.min), levelBytes(c, c.max), ...(c.steps ?? []).map((s) => s.bytes))
+		for (const m of messages)
+			assert.ok(m.length >= 2 && m.length <= 14 && m.every((b) => b >= 0 && b < 0xff), `${c.id}: ${m}`)
 	}
 })
 

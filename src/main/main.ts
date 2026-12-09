@@ -36,7 +36,8 @@ import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from '
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 
 // Lets a test run use its own settings instead of the real ones
-if (process.env.PTZ_PILOT_USER_DATA) app.setPath('userData', process.env.PTZ_PILOT_USER_DATA)
+const userData = process.env.LEVANDE_PTZ_USER_DATA ?? process.env.PTZ_PILOT_USER_DATA
+if (userData) app.setPath('userData', userData)
 
 // A second copy would fight the first over the controllers and port 52381
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -67,7 +68,7 @@ type InputMonitoring = 'granted' | 'denied' | 'unknown'
 
 /**
  * Ask the bundled helper about Input Monitoring. The app runs it, so macOS takes it as the app
- * asking: a request is what puts PTZ Pilot in the list in System Settings.
+ * asking: a request is what puts Levande PTZ in the list in System Settings.
  */
 async function inputMonitoring(command: 'check' | 'request'): Promise<InputMonitoring | undefined> {
 	const helper = app.isPackaged
@@ -93,14 +94,14 @@ async function askForInputMonitoring(name: string): Promise<void> {
 		return
 	}
 
-	// Run from source there is no PTZ Pilot.app: the permission belongs to Electron, or to whatever launched it
-	const holder = app.isPackaged ? 'PTZ Pilot' : 'Electron (or the terminal or app you started it from)'
+	// Run from source there is no Levande PTZ.app: the permission belongs to Electron, or to whatever launched it
+	const holder = app.isPackaged ? 'Levande PTZ' : 'Electron (or the terminal or app you started it from)'
 	const options: Electron.MessageBoxOptions = {
 		type: 'info',
-		message: `PTZ Pilot needs Input Monitoring to use the ${name}`,
+		message: `Levande PTZ needs Input Monitoring to use the ${name}`,
 		detail:
 			'The controller connects as a keyboard, and macOS only lets apps read keyboards with this permission. ' +
-			`Turn on ${holder} under Privacy & Security → Input Monitoring, then quit and reopen PTZ Pilot.`,
+			`Turn on ${holder} under Privacy & Security → Input Monitoring, then quit and reopen Levande PTZ.`,
 		buttons: ['Open System Settings', 'Not Now'],
 		defaultId: 0,
 		cancelId: 1,
@@ -111,7 +112,7 @@ async function askForInputMonitoring(name: string): Promise<void> {
 
 let toldControllerBusy = false
 
-/** A controller PTZ Pilot needs to itself, such as a SpaceMouse, is held by another app */
+/** A controller Levande PTZ needs to itself, such as a SpaceMouse, is held by another app */
 async function tellControllerBusy(name: string): Promise<void> {
 	if (toldControllerBusy) return
 	toldControllerBusy = true
@@ -119,8 +120,8 @@ async function tellControllerBusy(name: string): Promise<void> {
 		type: 'info',
 		message: `Another app is using the ${name}`,
 		detail:
-			'PTZ Pilot takes the controller over, so it only moves your cameras and not the pointer or other apps. ' +
-			"Quit whatever has it, such as 3Dconnexion's own driver (3DxWare), and PTZ Pilot will pick it up within a few seconds.",
+			'Levande PTZ takes the controller over, so it only moves your cameras and not the pointer or other apps. ' +
+			"Quit whatever has it, such as 3Dconnexion's own driver (3DxWare), and Levande PTZ will pick it up within a few seconds.",
 	}
 	await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options))
 }
@@ -128,8 +129,11 @@ async function tellControllerBusy(name: string): Promise<void> {
 /** Settings from before the app was renamed, carried over once */
 function migrateOldSettings(): void {
 	const target = path.join(app.getPath('userData'), 'settings.json')
-	const old = path.join(app.getPath('appData'), 'DJI VISCA Controller', 'settings.json')
-	if (existsSync(target) || !existsSync(old)) return
+	// Levande PTZ was PTZ Pilot, and before that DJI VISCA Controller
+	const old = ['PTZ Pilot', 'DJI VISCA Controller']
+		.map((name) => path.join(app.getPath('appData'), name, 'settings.json'))
+		.find((file) => existsSync(file))
+	if (existsSync(target) || !old) return
 	mkdirSync(path.dirname(target), { recursive: true })
 	copyFileSync(old, target)
 }
@@ -140,7 +144,7 @@ function createWindow(): void {
 		height: 800,
 		minWidth: 880,
 		minHeight: 600,
-		title: 'PTZ Pilot',
+		title: 'Levande PTZ',
 		backgroundColor: '#15171a',
 		show: false,
 		webPreferences: {
@@ -334,7 +338,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		}),
 	)
 
-	// Hardware controllers taking PTZ Pilot for their cameras
+	// Hardware controllers taking Levande PTZ for their cameras
 	const panels = new PanelServer({
 		setExternalMotion: (key, cameraId, fraction) => e.setExternalMotion(key, cameraId, fraction),
 		clearExternalMotion: (prefix) => e.clearExternalMotion(prefix),
@@ -461,7 +465,9 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	// Save a controller's assignments under a name; the same name for the same kind is replaced
 	ipcMain.handle('controller:saveLayout', (_event, id: string, name: string) =>
 		editController(e, id, (c, s) => {
-			const label = String(name ?? '').trim().slice(0, 60)
+			const label = String(name ?? '')
+				.trim()
+				.slice(0, 60)
 			if (!label) return
 			const existing = s.savedLayouts.find((l) => l.kind === c.kind && l.name.toLowerCase() === label.toLowerCase())
 			const axes = structuredClone(c.axes)
@@ -540,9 +546,9 @@ app.whenReady().then(() => {
 	void video.apply(engine.settings.video)
 
 	app.setAboutPanelOptions({
-		applicationName: 'PTZ Pilot',
+		applicationName: 'Levande PTZ',
 		applicationVersion: app.getVersion(),
-		copyright: 'Made by Joseph Adams',
+		copyright: 'Levande Video · based on PTZ Pilot by Joseph Adams',
 		website: DEVELOPER_URL,
 		iconPath: path.join(app.getAppPath(), 'assets', 'icon.png'),
 	})

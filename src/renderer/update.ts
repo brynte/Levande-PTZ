@@ -40,7 +40,7 @@ function render(view: UpdateView | undefined): void {
 	const later = $<HTMLButtonElement>('#later')
 	const progress = $('#progress')
 
-	subtitle.textContent = `PTZ Pilot ${view.version} is available. You have ${view.current}.`
+	subtitle.textContent = `Levande PTZ ${view.version} is available. You have ${view.current}.`
 	status.hidden = true
 	status.className = 'muted'
 	progress.hidden = true
@@ -51,11 +51,14 @@ function render(view: UpdateView | undefined): void {
 
 	switch (view.state) {
 		case 'available':
-			title.textContent = 'A new version of PTZ Pilot is available'
-			primary.textContent = 'Install Update'
+			title.textContent = 'A new version of Levande PTZ is available'
+			primary.textContent = 'Download'
+			status.hidden = false
+			status.textContent =
+				'Opens the new version in the browser: open it and drag Levande PTZ to Program, as the first time.'
 			break
 		case 'downloading':
-			title.textContent = `Downloading PTZ Pilot ${view.version}`
+			title.textContent = `Downloading Levande PTZ ${view.version}`
 			progress.hidden = false
 			$('#progress-bar').style.width = `${Math.round(view.percent)}%`
 			status.hidden = false
@@ -65,10 +68,10 @@ function render(view: UpdateView | undefined): void {
 			later.textContent = 'Hide'
 			break
 		case 'ready':
-			title.textContent = `PTZ Pilot ${view.version} is ready to install`
+			title.textContent = `Levande PTZ ${view.version} is ready to install`
 			status.hidden = false
 			status.textContent =
-				'Restarting stops every camera for a moment. Not now, and it installs the next time PTZ Pilot quits.'
+				'Restarting stops every camera for a moment. Not now, and it installs the next time Levande PTZ quits.'
 			primary.textContent = 'Restart Now'
 			later.textContent = 'Install on Quit'
 			break

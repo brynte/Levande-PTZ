@@ -33,7 +33,7 @@ export function createTray(actions: TrayActions): TrayHandle {
 	if (process.platform === 'darwin') image.setTemplateImage(true)
 
 	const tray = new Tray(image)
-	tray.setToolTip('PTZ Pilot')
+	tray.setToolTip('Levande PTZ')
 	// Rebuilding the menu is not free, and state arrives ~30 times a second
 	let lastSummary = ''
 
@@ -76,10 +76,10 @@ export function createTray(actions: TrayActions): TrayHandle {
 				{ label: 'Cameras', enabled: false },
 				...cameraStatusItems,
 				{ type: 'separator' },
-				{ label: 'Show PTZ Pilot', click: actions.show },
-				{ label: 'Quit PTZ Pilot', click: actions.quit },
+				{ label: 'Show Levande PTZ', click: actions.show },
+				{ label: 'Quit Levande PTZ', click: actions.quit },
 				{ type: 'separator' },
-				{ label: 'About PTZ Pilot', click: () => app.showAboutPanel() },
+				{ label: 'About Levande PTZ', click: () => app.showAboutPanel() },
 				{ label: 'Check for Updates…', click: () => actions.checkForUpdates?.() },
 				{ label: 'About the Developer', click: () => void shell.openExternal(DEVELOPER_URL) },
 			]

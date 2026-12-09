@@ -310,7 +310,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	#handle(request: Request, socket: net.Socket, sessions: Set<string>): void {
 		const cseq = request.headers['cseq'] ?? '0'
 		const reply = (code: string, headers: Record<string, string> = {}, body = '') => {
-			const lines = [`RTSP/1.0 ${code}`, `CSeq: ${cseq}`, 'Server: PTZ Pilot']
+			const lines = [`RTSP/1.0 ${code}`, `CSeq: ${cseq}`, 'Server: Levande PTZ']
 			for (const [name, value] of Object.entries(headers)) lines.push(`${name}: ${value}`)
 			if (body) lines.push(`Content-Length: ${Buffer.byteLength(body)}`)
 			socket.write(`${lines.join('\r\n')}\r\n\r\n${body}`)
@@ -415,7 +415,7 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 			[
 				'v=0',
 				`o=- ${Date.now()} 1 IN ${family} ${address}`,
-				's=PTZ Pilot',
+				's=Levande PTZ',
 				`c=IN ${family} 0.0.0.0`,
 				't=0 0',
 				'a=control:*',

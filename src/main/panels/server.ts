@@ -1,8 +1,8 @@
 /**
- * Lets hardware camera controllers drive PTZ Pilot's cameras: each camera can have a "panel
+ * Lets hardware camera controllers drive Levande PTZ's cameras: each camera can have a "panel
  * address", one of this computer's IP addresses, and a controller set up with that address as one
- * of its cameras then drives the real camera through PTZ Pilot, whatever make it is, with the
- * movement merged with PTZ Pilot's other controllers.
+ * of its cameras then drives the real camera through Levande PTZ, whatever make it is, with the
+ * movement merged with Levande PTZ's other controllers.
  *
  * - Panasonic AW-RP60 and the like: HTTP on port 80 (aw.ts)
  * - Canon RC-IP100: HTTP on port 80 too, under /-wvhttp-01-/ (xc.ts)

@@ -59,7 +59,10 @@ test('panels, Canon XC: control.cgi moves and presets', () => {
 	a = answerXc('control.cgi', new URLSearchParams('focus.speed=2&focus.action=far'), s)
 	assert.deepEqual(a.motion, { focus: 1 })
 	assert.deepEqual(answerXc('control.cgi', new URLSearchParams('p=3'), s).command, { type: 'presetRecall', preset: 2 })
-	assert.deepEqual(answerXc('preset/set', new URLSearchParams('p=4&name=x'), s).command, { type: 'presetSet', preset: 3 })
+	assert.deepEqual(answerXc('preset/set', new URLSearchParams('p=4&name=x'), s).command, {
+		type: 'presetSet',
+		preset: 3,
+	})
 	assert.deepEqual(answerXc('control.cgi', new URLSearchParams('pan=0&tilt=0'), s).command, { type: 'home' })
 	assert.equal(answerXc('info.cgi', new URLSearchParams('item=c.1.type'), s).reply, 'c.1.type:=CR-N300\n')
 	assert.equal(answerXc('other.cgi', new URLSearchParams(), s).status, 404)
@@ -80,7 +83,11 @@ test('panels, VISCA: drive, zoom, presets answered here; the rest passed on', ()
 	assert.deepEqual(answerVisca(v(0x01, 0x04, 0x47, 0x01), false), { forward: [0x01, 0x04, 0x47, 0x01], inquiry: false })
 	assert.deepEqual(answerVisca(v(0x09, 0x04, 0x00), true), { forward: [0x09, 0x04, 0x00], inquiry: true })
 	const packet = viscaIpPacket(TYPE_COMMAND, 7, [0x81, 0x01, 0x06, 0x04, 0xff])
-	assert.deepEqual(parseViscaIp(packet), { type: TYPE_COMMAND, sequence: 7, payload: Buffer.from([0x81, 0x01, 0x06, 0x04, 0xff]) })
+	assert.deepEqual(parseViscaIp(packet), {
+		type: TYPE_COMMAND,
+		sequence: 7,
+		payload: Buffer.from([0x81, 0x01, 0x06, 0x04, 0xff]),
+	})
 })
 
 test('panel addresses in settings: known cameras, IPv4, one camera per address', () => {
@@ -163,7 +170,11 @@ test('panel server: HTTP and VISCA over IP reach the camera behind the address',
 		udp.on('message', (m) => replies.push(m))
 		udp.bind(0, '127.0.0.1')
 		await once(udp, 'listening')
-		udp.send(viscaIpPacket(TYPE_COMMAND, 1, [0x81, 0x01, 0x06, 0x01, 0x18, 0x17, 0x01, 0x03, 0xff]), ports.visca, '127.0.0.1')
+		udp.send(
+			viscaIpPacket(TYPE_COMMAND, 1, [0x81, 0x01, 0x06, 0x01, 0x18, 0x17, 0x01, 0x03, 0xff]),
+			ports.visca,
+			'127.0.0.1',
+		)
 		udp.send(viscaIpPacket(TYPE_INQUIRY, 2, [0x81, 0x09, 0x04, 0x00, 0xff]), ports.visca, '127.0.0.1')
 		await new Promise((resolve) => setTimeout(resolve, 200))
 		assert.deepEqual(moves.at(-1), ['panel:cam1:visca', 'cam1', { pan: -1, tilt: 0 }])

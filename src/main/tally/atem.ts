@@ -21,7 +21,8 @@ const FLAG_ACK_REPLY = 0x10
 const HEADER_LENGTH = 12
 /** The opening packet: new session, a client's session id, and the protocol's fixed bytes */
 export const HELLO = Buffer.from([
-	0x10, 0x14, 0x53, 0xab, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x10, 0x14, 0x53, 0xab, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00,
 ])
 
 /** The switcher sends something every half second or so; this long without anything, start again */
@@ -276,8 +277,7 @@ export class AtemTally extends EventEmitter<AtemEvents> {
 					sources[aux.aux] = aux.source
 					change.aux = sources
 				}
-			}
-			else if (name === 'InPr') {
+			} else if (name === 'InPr') {
 				const input = parseInputProperties(data)
 				// External inputs only: black, bars, colours, media players and the like are 0 and 1000+
 				if (input && input.id > 0 && input.id < 1000) this.#inputs.set(input.id, input.name)

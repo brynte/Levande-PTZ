@@ -1,14 +1,19 @@
 /**
- * Updates from the GitHub releases electron-builder publishes. Nothing downloads or installs
- * without asking: a new version opens a window with its release notes, and the app only restarts
- * when told to, since restarting stops every camera for a moment.
+ * New versions are published on Planen's Nedladdningar (scripts/publish-mac.sh): the DMG with the
+ * version in a text file beside it, and what changed in another. Nothing installs by itself: a new
+ * version opens a window saying what changed, and Download fetches the DMG in the browser, since
+ * the app isn't signed with Apple and can't replace itself.
  */
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
+import { newer, notesHtml } from './versions.js'
 
-const RELEASES_URL = 'https://github.com/josephdadams/ptz-pilot/releases'
+const DOWNLOADS = 'https://planen.levandevideo.se/download'
+const DMG_URL = `${DOWNLOADS}/Levande-PTZ.dmg`
+const VERSION_URL = `${DOWNLOADS}/levande-ptz-mac.txt`
+const NOTES_URL = `${DOWNLOADS}/levande-ptz-notes.txt`
+const RELEASES_URL = 'https://planen.levandevideo.se/'
 /** Long enough for the app to settle and controllers to connect before the network is asked */
 const FIRST_CHECK_DELAY = 10_000
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
@@ -29,14 +34,6 @@ export type UpdateView =
 export interface UpdaterHooks {
 	/** Just before the app quits to install: anything keeping windows open has to let them close */
 	beforeInstall(): void
-}
-
-/** Release notes for every version between this one and the new one, newest first */
-export function releaseNotes(info: Pick<UpdateInfo, 'version' | 'releaseNotes'>): ReleaseNote[] {
-	const notes = info.releaseNotes
-	if (!notes) return []
-	if (typeof notes === 'string') return [{ version: info.version, html: notes }]
-	return notes.filter((n) => n.note).map((n) => ({ version: n.version, html: n.note! }))
 }
 
 /** The version the user said not to be told about again, kept apart from the settings */
@@ -62,32 +59,14 @@ class SkippedVersion {
 }
 
 export class Updater {
-	readonly #hooks: UpdaterHooks
 	readonly #skipped = new SkippedVersion()
 	#view: UpdateView | undefined
 	#window: BrowserWindow | undefined
 	#timer: ReturnType<typeof setInterval> | undefined
-	/** A check the user asked for, so they hear back even when there's nothing new */
-	#manual = false
 	#checking = false
 
-	constructor(hooks: UpdaterHooks) {
-		this.#hooks = hooks
-		autoUpdater.autoDownload = false
-		// Chose "later" once it's downloaded: it goes in the next time the app quits
-		autoUpdater.autoInstallOnAppQuit = true
-		// Notes for every version since this one, not just the newest
-		autoUpdater.fullChangelog = true
-		autoUpdater.logger = null
-		// Lets a copy run from source check too, against dev-app-update.yml, for trying this out
-		if (process.env.PTZ_PILOT_UPDATE_TEST) autoUpdater.forceDevUpdateConfig = true
-
-		autoUpdater.on('update-available', (info) => this.#onAvailable(info))
-		autoUpdater.on('update-not-available', () => this.#onNotAvailable())
-		autoUpdater.on('download-progress', (progress: ProgressInfo) => this.#onProgress(progress))
-		autoUpdater.on('update-downloaded', () => this.#show({ ...this.#base(), state: 'ready' }))
-		autoUpdater.on('error', (err) => this.#onError(err))
-
+	// The app no longer installs over itself, so it never has to quit for an update
+	constructor(_hooks: UpdaterHooks) {
 		ipcMain.handle('update:view', () => this.#view)
 		ipcMain.handle('update:download', () => this.#download())
 		ipcMain.handle('update:later', () => this.#window?.close())
@@ -95,13 +74,13 @@ export class Updater {
 			if (this.#view) this.#skipped.set(this.#view.version)
 			this.#window?.close()
 		})
-		ipcMain.handle('update:restart', () => this.#install())
+		ipcMain.handle('update:restart', () => undefined)
 		ipcMain.handle('update:releases', () => shell.openExternal(RELEASES_URL))
 	}
 
 	/** Check now and every few hours. Only a packaged app has anything to update. */
 	start(): void {
-		if (!app.isPackaged && !autoUpdater.forceDevUpdateConfig) return
+		if (!app.isPackaged && !process.env.LEVANDE_PTZ_UPDATE_TEST) return
 		setTimeout(() => void this.check(false), FIRST_CHECK_DELAY)
 		this.#timer = setInterval(() => void this.check(false), CHECK_INTERVAL)
 	}
@@ -112,77 +91,46 @@ export class Updater {
 
 	/** `manual` for a check the user asked for: it says so when there's nothing new, and ignores a skip */
 	async check(manual: boolean): Promise<void> {
-		// Already found one: a manual check just brings the window back
 		if (this.#view && this.#view.state !== 'error') {
 			if (manual) this.#show(this.#view)
 			return
 		}
-		if (this.#checking) {
-			this.#manual ||= manual
-			return
-		}
-		if (manual && !app.isPackaged && !autoUpdater.forceDevUpdateConfig) {
+		if (this.#checking) return
+		if (manual && !app.isPackaged && !process.env.LEVANDE_PTZ_UPDATE_TEST) {
 			void this.#tell('Updates are only checked for in the installed app', 'This copy is running from source.')
 			return
 		}
 		this.#checking = true
-		this.#manual = manual
+		const current = app.getVersion()
 		try {
-			await autoUpdater.checkForUpdates()
-		} catch {
-			// Reported through the error event
+			const res = await fetch(VERSION_URL, { headers: { 'cache-control': 'no-cache' } })
+			if (!res.ok) throw new Error(`Planen answered ${res.status}`)
+			const version = (await res.text()).trim()
+			if (!/^\d+(\.\d+)*$/.test(version)) throw new Error('No version published yet')
+			if (!newer(version, current)) {
+				if (manual) void this.#tell("You're up to date", `Levande PTZ ${current} is the newest version.`)
+				return
+			}
+			if (!manual && this.#skipped.get() === version) return
+			const notes = await fetch(NOTES_URL, { headers: { 'cache-control': 'no-cache' } })
+				.then((r) => (r.ok ? r.text() : ''))
+				.catch(() => '')
+			const html = notesHtml(notes)
+			this.#show({ state: 'available', version, current, notes: html ? [{ version, html }] : [] })
+		} catch (err) {
+			// A failed background check (offline, say) isn't worth interrupting anyone for
+			if (manual) void this.#tell("Couldn't check for updates", (err as Error).message)
 		} finally {
 			this.#checking = false
 		}
 	}
 
-	#base(): Omit<UpdateView, 'state'> {
-		const { version = '', current = app.getVersion(), notes = [] } = this.#view ?? {}
-		return { version, current, notes }
-	}
-
-	#onAvailable(info: UpdateInfo): void {
-		const manual = this.#manual
-		this.#manual = false
-		if (!manual && this.#skipped.get() === info.version) return
-		this.#show({ state: 'available', version: info.version, current: app.getVersion(), notes: releaseNotes(info) })
-	}
-
-	#onNotAvailable(): void {
-		if (!this.#manual) return
-		this.#manual = false
-		void this.#tell("You're up to date", `PTZ Pilot ${app.getVersion()} is the newest version.`)
-	}
-
-	#onProgress(progress: ProgressInfo): void {
-		if (this.#view?.state !== 'downloading') return
-		this.#view = { ...this.#view, percent: progress.percent }
-		this.#send()
-	}
-
-	#onError(err: Error): void {
-		const manual = this.#manual
-		this.#manual = false
-		// A failed background check (offline, say) isn't worth interrupting anyone for
-		if (!this.#view) {
-			if (manual) void this.#tell("Couldn't check for updates", err.message)
-			return
-		}
-		this.#show({ ...this.#base(), state: 'error', message: err.message })
-	}
-
+	/** The DMG in the browser; install it by dragging the app to Program as the first time */
 	#download(): void {
-		if (this.#view?.state !== 'available' && this.#view?.state !== 'error') return
+		if (!this.#view) return
 		this.#skipped.set(undefined)
-		this.#view = { ...this.#base(), state: 'downloading', percent: 0 }
-		this.#send()
-		autoUpdater.downloadUpdate().catch(() => undefined)
-	}
-
-	#install(): void {
-		if (this.#view?.state !== 'ready') return
-		this.#hooks.beforeInstall()
-		autoUpdater.quitAndInstall()
+		void shell.openExternal(DMG_URL)
+		this.#window?.close()
 	}
 
 	#show(view: UpdateView): void {

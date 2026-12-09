@@ -1,10 +1,10 @@
 /**
  * The camera side of Sony's VISCA over IP, for a Sony remote controller (RM-IP500 and the like)
- * that takes PTZ Pilot for one of its cameras. UDP on port 52381; each message has an 8-byte header
+ * that takes Levande PTZ for one of its cameras. UDP on port 52381; each message has an 8-byte header
  * (payload type, payload length, sequence number) and a VISCA message `8x ... FF`.
  *
  * Commands are acknowledged (`90 41 FF`) and completed (`90 51 FF`). Moves, presets, focus and gain
- * become PTZ Pilot's own commands, so they work on any make of camera. Anything else goes to a VISCA
+ * become Levande PTZ's own commands, so they work on any make of camera. Anything else goes to a VISCA
  * camera as it is, inquiries too; for other cameras it gets a syntax error, as a camera would give.
  */
 import type { CameraCommand, Motion } from '../visca/camera.js'
@@ -98,7 +98,7 @@ export function answerVisca(message: Buffer, inquiry: boolean): ViscaAsk {
 	// Gain up/down: 01 04 0C 02/03
 	if (a === 0x01 && b === 0x04 && c === 0x0c && (d === 0x02 || d === 0x03) && body.length === 4)
 		return done({ command: { type: 'gain', direction: d === 0x02 ? 1 : -1 } })
-	// Tally from a panel: acknowledged, PTZ Pilot's tally comes from the ATEM
+	// Tally from a panel: acknowledged, Levande PTZ's tally comes from the ATEM
 	if (a === 0x01 && b === 0x7e && c === 0x01 && d === 0x0a) return done()
 	void f
 	return { forward: body, inquiry: false }

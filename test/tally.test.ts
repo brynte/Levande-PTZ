@@ -2,7 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import dgram from 'node:dgram'
 import { once } from 'node:events'
-import { AtemTally, HELLO, ackPacket, parsePacket, parseTallyBySource, setAuxPacket, type AtemStatus } from '../src/main/tally/atem.js'
+import {
+	AtemTally,
+	HELLO,
+	ackPacket,
+	parsePacket,
+	parseTallyBySource,
+	setAuxPacket,
+	type AtemStatus,
+} from '../src/main/tally/atem.js'
 import { AuxFollower, TallyDriver, wantedTally } from '../src/main/tally/driver.js'
 import { sanitiseSettings } from '../src/main/settings.js'
 
@@ -41,12 +49,25 @@ function inputProperties(id: number, name: string): Buffer {
 }
 
 test('ATEM: packets, acks and tally by source', () => {
-	assert.deepEqual(parseTallyBySource(tallyBySource([[1, 1], [2, 2], [3, 3], [4, 0]])), { program: [1, 3], preview: [2, 3] })
+	assert.deepEqual(
+		parseTallyBySource(
+			tallyBySource([
+				[1, 1],
+				[2, 2],
+				[3, 3],
+				[4, 0],
+			]),
+		),
+		{ program: [1, 3], preview: [2, 3] },
+	)
 	const ack = ackPacket(0x8001, 7)
 	assert.deepEqual([...ack], [0x80, 0x0c, 0x80, 0x01, 0x00, 0x07, 0, 0, 0, 0, 0, 0])
 	const p = parsePacket(packet(0x01, 0x8001, 5, [['TlSr', tallyBySource([[1, 1]])]]))!
 	assert.equal(p.packetId, 5)
-	assert.deepEqual(p.commands.map((c) => c.name), ['TlSr'])
+	assert.deepEqual(
+		p.commands.map((c) => c.name),
+		['TlSr'],
+	)
 	// A wrong length is not a packet
 	assert.equal(parsePacket(Buffer.alloc(11)), undefined)
 })
@@ -67,7 +88,13 @@ test('ATEM: connects, acknowledges, follows tally and input names, and notices s
 					['InPr', inputProperties(1, 'Cam 1')],
 					['InPr', inputProperties(2, 'Cam 2')],
 					['InPr', inputProperties(1000, 'Bars')],
-					['TlSr', tallyBySource([[1, 1], [2, 2]])],
+					[
+						'TlSr',
+						tallyBySource([
+							[1, 1],
+							[2, 2],
+						]),
+					],
 					['AuxS', Buffer.from([0, 0, 0, 1])],
 				]),
 				from.port,
@@ -85,11 +112,17 @@ test('ATEM: connects, acknowledges, follows tally and input names, and notices s
 		const s = atem.status
 		assert.equal(s.connected, true)
 		assert.equal(s.model, 'ATEM Test')
-		assert.deepEqual(s.inputs, [{ id: 1, name: 'Cam 1' }, { id: 2, name: 'Cam 2' }])
+		assert.deepEqual(s.inputs, [
+			{ id: 1, name: 'Cam 1' },
+			{ id: 2, name: 'Cam 2' },
+		])
 		assert.deepEqual(s.tally, { program: [1], preview: [2] })
 		// Both the handshake and the state packet were acknowledged
 		const acks = received.filter((m) => m.length === 12 && m[0] >> 3 === 0x10)
-		assert.deepEqual(acks.map((m) => m.readUInt16BE(4)), [0, 1])
+		assert.deepEqual(
+			acks.map((m) => m.readUInt16BE(4)),
+			[0, 1],
+		)
 		assert.deepEqual(s.aux, [1])
 
 		// Setting the aux: one CAuS in the switcher's session; none when it's already there
@@ -112,14 +145,20 @@ test('ATEM: connects, acknowledges, follows tally and input names, and notices s
 })
 
 test('aux: follows the wanted source, retries until confirmed, then leaves the switcher be', () => {
-	assert.deepEqual([...setAuxPacket(0x8001, 3, 0, 2)], [0x08, 0x18, 0x80, 0x01, 0, 0, 0, 0, 0, 0, 0, 3, 0, 12, 0, 0, 0x43, 0x41, 0x75, 0x53, 1, 0, 0, 2])
+	assert.deepEqual(
+		[...setAuxPacket(0x8001, 3, 0, 2)],
+		[0x08, 0x18, 0x80, 0x01, 0, 0, 0, 0, 0, 0, 0, 3, 0, 12, 0, 0, 0x43, 0x41, 0x75, 0x53, 1, 0, 0, 2],
+	)
 	const sent: [number, number][] = []
 	const aux = new AuxFollower((index, source) => sent.push([index, source]))
 	aux.update(1, 2, true, [1])
 	assert.deepEqual(sent, [[0, 2]])
 	aux.update(1, 2, true, [1]) // not yet there, but no retry asked
 	aux.update(1, 2, true, [1], true) // retry
-	assert.deepEqual(sent, [[0, 2], [0, 2]])
+	assert.deepEqual(sent, [
+		[0, 2],
+		[0, 2],
+	])
 	aux.update(1, 2, true, [2]) // confirmed
 	aux.update(1, 2, true, [5], true) // changed on the switcher: left alone
 	assert.equal(sent.length, 2)
@@ -149,16 +188,31 @@ test('tally: the camera on program lit, the others dark, only on change', () => 
 	assert.deepEqual(settings.tally.inputs, { a: 1, b: 2, c: 3 })
 	const visca = (kind: string) => kind !== 'panasonic'
 	const on = wantedTally(settings, { connected: true, tally: { program: [1], preview: [2] } }, visca)
-	assert.deepEqual([...on], [['a', true], ['b', false]])
+	assert.deepEqual(
+		[...on],
+		[
+			['a', true],
+			['b', false],
+		],
+	)
 	// Without the switcher every lamp goes out
 	const lost = wantedTally(settings, { connected: false, tally: { program: [1], preview: [] } }, visca)
-	assert.deepEqual([...lost], [['a', false], ['b', false]])
+	assert.deepEqual(
+		[...lost],
+		[
+			['a', false],
+			['b', false],
+		],
+	)
 
 	const sent: [string, boolean][] = []
 	const driver = new TallyDriver((id, lit) => sent.push([id, lit]))
 	driver.update(on)
 	driver.update(on)
-	assert.deepEqual(sent, [['a', true], ['b', false]])
+	assert.deepEqual(sent, [
+		['a', true],
+		['b', false],
+	])
 	driver.update(on, true)
 	assert.equal(sent.length, 4)
 	// A camera whose input is taken away goes dark once

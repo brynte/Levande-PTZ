@@ -20,7 +20,15 @@
  */
 import { EventEmitter } from 'node:events'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
-import { GAIN_VISCA_ONLY, VISCA_ONLY, NO_TALLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
+import {
+	GAIN_VISCA_ONLY,
+	VISCA_ONLY,
+	NO_TALLY,
+	type CameraCommand,
+	type CameraConfig,
+	type CameraLink,
+	type LinkEvents,
+} from '../visca/camera.js'
 
 /** A camera is channel 0 */
 export const CHANNEL = 0
@@ -192,7 +200,7 @@ export function authFailure(previousBackoff: number): { backoff: number; error: 
 		backoff,
 		error:
 			`The camera rejected the user name or password. Hanwha cameras block logins after a few failures, ` +
-			`so PTZ Pilot waits ${m === 1 ? '1 minute' : `${m} minutes`} before trying again, or until the camera is saved.`,
+			`so Levande PTZ waits ${m === 1 ? '1 minute' : `${m} minutes`} before trying again, or until the camera is saved.`,
 	}
 }
 

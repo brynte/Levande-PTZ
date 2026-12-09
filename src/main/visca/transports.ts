@@ -197,7 +197,7 @@ class SharedSonySocket {
 	}
 
 	/**
-	 * `shared` lets the socket share the port with PTZ Pilot's own panel sockets, which open 52381 on
+	 * `shared` lets the socket share the port with Levande PTZ's own panel sockets, which open 52381 on
 	 * single addresses (see panels/server.ts). Tried only when the port is taken, so another program
 	 * holding it still gets the warning rather than half the replies.
 	 */
