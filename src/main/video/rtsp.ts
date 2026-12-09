@@ -160,6 +160,9 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	}
 
 	#dropIdle(): void {
+		// Networks come and go (a cable pulled, another Wi-Fi): keep the addresses current
+		const current = urls(this.#port)
+		if (current.join() !== this.#status.urls.join()) this.#setStatus({ urls: current })
 		const now = Date.now()
 		for (const [session, client] of this.#clients) {
 			// Over TCP the connection itself says when the player leaves
