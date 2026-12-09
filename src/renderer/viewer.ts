@@ -11,6 +11,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#picture')!
 const video = document.querySelector<HTMLVideoElement>('#video')!
 const message = document.querySelector<HTMLElement>('#message')!
 const info = document.querySelector<HTMLElement>('#info')!
+const peakButton = document.querySelector<HTMLButtonElement>('#peaking')!
 
 /** Frames queued in the decoder past which a late one is dropped, to stay live */
 const MAX_QUEUE = 2
@@ -59,9 +60,131 @@ function shown(): void {
 	show(undefined)
 }
 
+// --- Drawing, with focus peaking ------------------------------------------------
+
+/**
+ * Focus peaking: edges whose contrast passes the threshold are painted red. Sobel gradient of the
+ * brightness, so only the sharpest detail lights up, which is the part in focus. Lower thresholds
+ * mark more; the levels step through off, normal and strong.
+ */
+const PEAK_LEVELS = [
+	{ label: 'Peaking off', threshold: 0 },
+	{ label: 'Peaking', threshold: 0.8 },
+	{ label: 'Peaking strong', threshold: 0.45 },
+]
+const PEAK_KEY = 'ptz-pilot-viewer-peaking'
+let peakLevel = Math.min(PEAK_LEVELS.length - 1, Math.max(0, Number(localStorage.getItem(PEAK_KEY)) || 0))
+
+const VERTEX = `
+attribute vec2 a_position;
+varying vec2 v_uv;
+void main() {
+	v_uv = vec2((a_position.x + 1.0) / 2.0, (1.0 - a_position.y) / 2.0);
+	gl_Position = vec4(a_position, 0.0, 1.0);
+}`
+
+const FRAGMENT = `
+precision highp float;
+uniform sampler2D u_image;
+uniform vec2 u_texel;
+uniform float u_threshold;
+varying vec2 v_uv;
+float luma(float x, float y) {
+	return dot(texture2D(u_image, v_uv + vec2(x, y) * u_texel).rgb, vec3(0.299, 0.587, 0.114));
+}
+void main() {
+	vec4 colour = texture2D(u_image, v_uv);
+	if (u_threshold > 0.0) {
+		float tl = luma(-1.0, -1.0), t = luma(0.0, -1.0), tr = luma(1.0, -1.0);
+		float l = luma(-1.0, 0.0), r = luma(1.0, 0.0);
+		float bl = luma(-1.0, 1.0), b = luma(0.0, 1.0), br = luma(1.0, 1.0);
+		float gx = tr + 2.0 * r + br - tl - 2.0 * l - bl;
+		float gy = bl + 2.0 * b + br - tl - 2.0 * t - tr;
+		float edge = smoothstep(u_threshold, u_threshold * 1.3, length(vec2(gx, gy)));
+		colour.rgb = mix(colour.rgb, vec3(1.0, 0.12, 0.12), edge);
+	}
+	gl_FragColor = colour;
+}`
+
+interface Painter {
+	/** Draw one frame, sized `width` × `height`, peaking as set now */
+	draw(source: TexImageSource, width: number, height: number): void
+	/** Whether this painter can show peaking at all */
+	readonly peaks: boolean
+}
+
+function sizeCanvas(width: number, height: number): void {
+	if (canvas.width !== width || canvas.height !== height) {
+		canvas.width = width
+		canvas.height = height
+	}
+}
+
+/** WebGL: the frame goes up as a texture and the shader adds peaking on the way out */
+function glPainter(): Painter | undefined {
+	const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, desynchronized: true })
+	if (!gl) return undefined
+	const shader = (type: number, source: string) => {
+		const s = gl.createShader(type)!
+		gl.shaderSource(s, source)
+		gl.compileShader(s)
+		return s
+	}
+	const program = gl.createProgram()!
+	gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX))
+	gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT))
+	gl.linkProgram(program)
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return undefined
+	gl.useProgram(program)
+
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+	const position = gl.getAttribLocation(program, 'a_position')
+	gl.enableVertexAttribArray(position)
+	gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0)
+
+	gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+	const texel = gl.getUniformLocation(program, 'u_texel')
+	const threshold = gl.getUniformLocation(program, 'u_threshold')
+
+	return {
+		peaks: true,
+		draw(source, width, height) {
+			sizeCanvas(width, height)
+			gl.viewport(0, 0, width, height)
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, source)
+			gl.uniform2f(texel, 1 / width, 1 / height)
+			gl.uniform1f(threshold, PEAK_LEVELS[peakLevel].threshold)
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+		},
+	}
+}
+
+/** Without WebGL: plain drawing, no peaking */
+function plainPainter(): Painter {
+	const context = canvas.getContext('2d', { alpha: false })!
+	return {
+		peaks: false,
+		draw(source, width, height) {
+			sizeCanvas(width, height)
+			context.drawImage(source as CanvasImageSource, 0, 0)
+		},
+	}
+}
+
+let painterMade: Painter | undefined
+function painter(): Painter {
+	painterMade ??= glPainter() ?? plainPainter()
+	return painterMade
+}
+
 /** WebCodecs: decode and draw every frame at once */
 function decoderPlayer(): Player {
-	const context = canvas.getContext('2d', { alpha: false })!
+	const paint = painter()
 	let decoder: VideoDecoder | undefined
 	let codec: string | undefined
 	let waitingForKeyframe = true
@@ -71,11 +194,7 @@ function decoderPlayer(): Player {
 	const newDecoder = () => {
 		const d = new VideoDecoder({
 			output: (frame) => {
-				if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-					canvas.width = frame.displayWidth
-					canvas.height = frame.displayHeight
-				}
-				context.drawImage(frame, 0, 0)
+				paint.draw(frame, frame.displayWidth, frame.displayHeight)
 				frame.close()
 				frames++
 				shown()
@@ -148,6 +267,19 @@ function mediaSourcePlayer(): Player {
 		lastWait = performance.now()
 	})
 	video.hidden = false
+
+	// With peaking on, each frame the video shows is drawn again through the shader, over it
+	let lastTime = -1
+	const repaint = () => {
+		const peaking = peakLevel > 0 && painter().peaks
+		canvas.hidden = !peaking
+		if (peaking && video.readyState >= 2 && video.currentTime !== lastTime && video.videoWidth) {
+			lastTime = video.currentTime
+			painter().draw(video, video.videoWidth, video.videoHeight)
+		}
+		requestAnimationFrame(repaint)
+	}
+	requestAnimationFrame(repaint)
 
 	const countFrames = () => {
 		frames++
@@ -325,7 +457,7 @@ function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 
 /** JPEG: every frame a still image, drawn as soon as it is decoded; a newer one replaces a waiting one */
 function jpegPlayer(): Player {
-	const context = canvas.getContext('2d', { alpha: false })!
+	const paint = painter()
 	let frames = 0
 	let decoding = false
 	let waiting: ArrayBuffer | undefined
@@ -342,11 +474,7 @@ function jpegPlayer(): Player {
 		const began = performance.now()
 		createImageBitmap(new Blob([data], { type: 'image/jpeg' }))
 			.then((image) => {
-				if (canvas.width !== image.width || canvas.height !== image.height) {
-					canvas.width = image.width
-					canvas.height = image.height
-				}
-				context.drawImage(image, 0, 0)
+				paint.draw(image, image.width, image.height)
 				image.close()
 				frames++
 				decodeMs += performance.now() - began
@@ -444,6 +572,21 @@ function start(): void {
 		info.hidden = stale || !width
 		info.textContent = `${width} × ${height} · ${frames} fps · ${label}${switchable ? ' (tap to switch)' : ''}`
 	}, 1000)
+
+	// Peaking steps through its levels with a tap; the choice stays on this device
+	if (painter().peaks) {
+		const label = () => (peakButton.textContent = PEAK_LEVELS[peakLevel].label)
+		label()
+		peakButton.classList.toggle('on', peakLevel > 0)
+		peakButton.hidden = false
+		peakButton.addEventListener('click', (event) => {
+			event.stopPropagation()
+			peakLevel = (peakLevel + 1) % PEAK_LEVELS.length
+			localStorage.setItem(PEAK_KEY, String(peakLevel))
+			peakButton.classList.toggle('on', peakLevel > 0)
+			label()
+		})
+	}
 }
 
 // A tap fills the screen (and leaves it again)

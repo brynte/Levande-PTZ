@@ -28,6 +28,16 @@
 				height: 100%;
 				object-fit: contain;
 			}
+			/* Over the video, so peaking drawn from it covers it; the labels stay on top */
+			canvas {
+				z-index: 1;
+			}
+			#message,
+			#info,
+			#camera,
+			#peaking {
+				z-index: 2;
+			}
 			#message {
 				position: fixed;
 				left: 50%;
@@ -57,6 +67,22 @@
 				line-height: 1.2;
 				pointer-events: none;
 			}
+			#peaking {
+				position: fixed;
+				right: 12px;
+				top: 10px;
+				padding: 10px 16px;
+				border-radius: 8px;
+				border: 1px solid rgba(255, 255, 255, 0.25);
+				background: rgba(0, 0, 0, 0.6);
+				color: #ddd;
+				font: inherit;
+				font-size: 16px;
+			}
+			#peaking.on {
+				border-color: #ff3030;
+				color: #fff;
+			}
 			#info.switch {
 				padding: 10px 12px;
 				right: 0;
@@ -70,6 +96,7 @@
 		<video id="video" muted autoplay playsinline disablepictureinpicture hidden></video>
 		<div id="message">Connecting…</div>
 		<div id="camera" hidden></div>
+		<button id="peaking" hidden>Peaking off</button>
 		<div id="info" hidden></div>
 		<script type="module" src="viewer.js"></script>
 	</body>
