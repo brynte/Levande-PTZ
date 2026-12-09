@@ -24,7 +24,7 @@ import { ApiServer } from './api.js'
 import { discover } from './onvif/discovery.js'
 import { Updater } from './updater.js'
 import { VideoService } from './video/service.js'
-import { viewerLabel } from './video/label.js'
+import { viewerLabel, viewerTally } from './video/label.js'
 import { VISCA_CATALOGUE } from './visca/catalogue.js'
 import { readControls, sendControl, sendRaw } from './visca/panel.js'
 import { AtemTally } from './tally/atem.js'
@@ -291,9 +291,16 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			wantedTally(e.settings, atem.status, (kind) => protocolOf(kind as TransportKind) === 'visca'),
 			all,
 		)
+	// The camera name and its tally over the picture sent to the controller
+	const showViewerLabel = () =>
+		videoService.setLabel(
+			viewerLabel(e.settings, e.state.controllers),
+			viewerTally(e.settings, e.state.controllers, atem.status),
+		)
 	atem.on('status', (status) => {
 		send('tally-status', status)
 		applyTally()
+		showViewerLabel()
 	})
 	atem.setHost(e.settings.tally.atemHost)
 	setInterval(() => applyTally(true), TALLY_REFRESH)
@@ -421,13 +428,13 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	e.on('state', (state) => {
 		send('state', state)
 		tray?.update(e.settings, state)
-		videoService.setLabel(viewerLabel(e.settings, state.controllers))
+		showViewerLabel()
 	})
 	e.on('action', (cameraId, action) => send('camera-action', { cameraId, action }))
 	e.on('settings', (settings) => {
 		send('settings', settings)
 		tray?.update(settings, e.state)
-		videoService.setLabel(viewerLabel(settings, e.state.controllers))
+		showViewerLabel()
 		void videoService.apply(settings.video)
 		atem.setHost(settings.tally.atemHost)
 		applyTally()

@@ -5,6 +5,7 @@
  * hands over every connection that opens with an HTTP request.
  */
 
+import type { ViewerTally } from './label.js'
 import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
@@ -85,6 +86,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 	readonly #viewers = new Set<Viewer>()
 	/** Shown over the picture: the camera the controller holding the screen is pointed at */
 	#label = ''
+	#tally: ViewerTally = ''
 
 	constructor(private readonly files: ViewerFiles | undefined) {
 		super()
@@ -117,10 +119,11 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 	}
 
 	/** Tell every page what to show over the picture, and each page that joins later */
-	setLabel(label: string): void {
-		if (label === this.#label) return
+	setLabel(label: string, tally: ViewerTally = ''): void {
+		if (label === this.#label && tally === this.#tally) return
 		this.#label = label
-		const message = JSON.stringify({ label })
+		this.#tally = tally
+		const message = JSON.stringify({ label, tally })
 		for (const viewer of this.#viewers) viewer.socket.send(message)
 	}
 
@@ -216,7 +219,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 			pending: undefined,
 		}
 		this.#viewers.add(viewer)
-		socket.send(JSON.stringify({ label: this.#label }))
+		socket.send(JSON.stringify({ label: this.#label, tally: this.#tally }))
 		this.emit('viewers', this.#viewers.size)
 		if (format === 'jpeg') this.emit('jpeg', true)
 		this.emit('keyframe')

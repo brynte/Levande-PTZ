@@ -6,6 +6,7 @@
  * the next key frame, and one that falls behind over TCP skips ahead to the next key frame rather
  * than lagging further.
  */
+import type { ViewerTally } from './label.js'
 import { EventEmitter } from 'node:events'
 import dgram from 'node:dgram'
 import net from 'node:net'
@@ -109,8 +110,8 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 	}
 
 	/** What browser viewers show over the picture */
-	setLabel(label: string): void {
-		this.#viewer.setLabel(label)
+	setLabel(label: string, tally: ViewerTally = ''): void {
+		this.#viewer.setLabel(label, tally)
 	}
 
 	#allowed(socket: net.Socket): boolean {

@@ -49,10 +49,14 @@ function show(text: string | undefined): void {
 
 const cameraLabel = document.getElementById('camera') as HTMLDivElement
 
-/** The camera the controller is on, over the picture */
-function showLabel(text: string): void {
+const tallyFrame = document.getElementById('tally-frame') as HTMLDivElement
+
+/** The camera the controller is on, over the picture, coloured and framed by its tally */
+function showLabel(text: string, tally = ''): void {
 	cameraLabel.textContent = text
 	cameraLabel.hidden = !text
+	cameraLabel.className = tally
+	tallyFrame.className = tally
 }
 
 function shown(): void {
@@ -426,9 +430,9 @@ function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 		}
 		current.onmessage = (event) => {
 			if (typeof event.data === 'string') {
-				const config = JSON.parse(event.data) as { codec?: string; label?: string }
+				const config = JSON.parse(event.data) as { codec?: string; label?: string; tally?: string }
 				if (config.codec) player.codec(config.codec)
-				if (config.label !== undefined) showLabel(config.label)
+				if (config.label !== undefined) showLabel(config.label, config.tally)
 			} else player.data(event.data as ArrayBuffer)
 		}
 		current.onclose = () => {

@@ -67,6 +67,29 @@
 				line-height: 1.2;
 				pointer-events: none;
 			}
+			/* Tally: the camera on program (red) or preview (green), as the ATEM has it */
+			#camera.program {
+				background: #d11a1a;
+			}
+			#camera.preview {
+				background: #138a36;
+			}
+			#camera.program::after {
+				content: ' · ON AIR';
+			}
+			#tally-frame {
+				position: fixed;
+				inset: 0;
+				z-index: 2;
+				pointer-events: none;
+				border: 6px solid transparent;
+			}
+			#tally-frame.program {
+				border-color: #e01e1e;
+			}
+			#tally-frame.preview {
+				border-color: #1aa548;
+			}
 			#peaking {
 				position: fixed;
 				right: 12px;
@@ -96,6 +119,7 @@
 		<video id="video" muted autoplay playsinline disablepictureinpicture hidden></video>
 		<div id="message">Connecting…</div>
 		<div id="camera" hidden></div>
+		<div id="tally-frame"></div>
 		<button id="peaking" hidden>Peaking off</button>
 		<div id="info" hidden></div>
 		<script type="module" src="viewer.js"></script>

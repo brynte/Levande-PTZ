@@ -230,14 +230,18 @@ test('viewer: pages get the camera label on joining and when it changes', async 
 		const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws?format=jpeg`)
 		const labels: string[] = []
 		socket.on('message', (data, binary) => {
-			if (!binary) labels.push((JSON.parse(data.toString()) as { label: string }).label)
+			if (!binary) {
+				const m = JSON.parse(data.toString()) as { label: string; tally: string }
+				labels.push(m.tally ? `${m.label} ${m.tally}` : m.label)
+			}
 		})
 		await new Promise((resolve) => socket.once('open', resolve))
 		await new Promise((resolve) => setTimeout(resolve, 50))
 		server.setLabel('Cam 1')
 		server.setLabel('Cam 2')
+		server.setLabel('Cam 2', 'program')
 		await new Promise((resolve) => setTimeout(resolve, 50))
-		assert.deepEqual(labels, ['Cam 1', 'Cam 2'])
+		assert.deepEqual(labels, ['Cam 1', 'Cam 2', 'Cam 2 program'])
 		socket.close()
 	} finally {
 		await server.stop()

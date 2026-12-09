@@ -5,6 +5,7 @@
  *
  * The capture runs in a window of its own so it carries on while the main window is closed.
  */
+import type { ViewerTally } from './label.js'
 import { app, BrowserWindow, ipcMain, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
@@ -52,8 +53,8 @@ export class VideoService extends EventEmitter<VideoEvents> {
 	#stopped = false
 
 	/** What browser viewers show over the picture, such as the camera a controller is on */
-	setLabel(label: string): void {
-		this.#server.setLabel(label)
+	setLabel(label: string, tally: ViewerTally = ''): void {
+		this.#server.setLabel(label, tally)
 	}
 
 	constructor() {
