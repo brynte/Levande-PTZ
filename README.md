@@ -140,7 +140,7 @@ PTZ Pilot can send the picture from a capture card, such as an **Elgato Cam Link
 
 - The picture is encoded as H.264 in the Mac's hardware encoder and served over RTP, by UDP or within the RTSP connection (TCP). A key frame every second lets a player join or recover quickly.
 - The controller has to be on a network that reaches this computer, e.g. over Wi-Fi.
-- macOS asks for **Camera** access the first time. Run from source, the permission belongs to Electron or whatever launched it: start it with `open -n node_modules/electron/dist/Electron.app --args "$PWD"` if the launching app can't be given it.
+- macOS asks for **Camera** access the first time, and for **Local Network** access to reach the cameras. Both belong to the app that macOS sees as responsible: started from source by a terminal or editor, that one; started with `open`, Electron itself, whose bundle carries no Local Network text, so macOS 27 blocks it without asking (`send EHOSTUNREACH`). For video from source, build a local app instead: `npm run pack:local` makes `release/mac*/PTZ Pilot.app`, signed ad hoc under its own bundle id so its permissions are its own.
 
 ---
 
