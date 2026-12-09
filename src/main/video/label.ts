@@ -7,7 +7,8 @@ export type ViewerTally = 'program' | 'preview' | ''
 
 /**
  * What the viewer page shows over the picture: the camera each connected DJI controller is
- * pointed at, since the page is meant for the screen of a DJI RC Pro. Empty without one.
+ * pointed at, since the page is meant for the screen of a DJI RC Pro; without one, the camera
+ * picked in the window.
  */
 export function viewerLabel(settings: Settings, controllers: Record<string, ControllerState>): string {
 	const names = new Set<string>()
@@ -18,11 +19,14 @@ export function viewerLabel(settings: Settings, controllers: Record<string, Cont
 	return [...names].join(' · ')
 }
 
-/** The camera id each connected DJI controller is on (undefined for none) */
+/**
+ * The camera id each connected DJI controller is on (undefined for none). With none connected (the
+ * page watched over Wi-Fi without the controller's cable in), the camera picked in the window.
+ */
 function djiCameras(settings: Settings, controllers: Record<string, ControllerState>): (string | undefined)[] {
-	return Object.values(controllers)
-		.filter(({ info }) => info.kind === 'dji')
-		.map(({ info }) => settings.controllers.find((c) => c.id === info.id)?.cameraId)
+	const dji = Object.values(controllers).filter(({ info }) => info.kind === 'dji')
+	if (!dji.length) return settings.activeCameraId ? [settings.activeCameraId] : []
+	return dji.map(({ info }) => settings.controllers.find((c) => c.id === info.id)?.cameraId)
 }
 
 /** Program if any of those cameras' ATEM input is on program, else preview if one is on preview */

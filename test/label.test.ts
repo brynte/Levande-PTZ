@@ -23,7 +23,8 @@ test('viewer label: the camera each DJI controller is on', () => {
 		motion: { pan: 0, tilt: 0, zoom: 0, focus: 0 },
 	})
 	assert.equal(viewerLabel(settings, { 'dji:1': state('dji:1', 'dji'), pad: state('pad', 'gamepad') }), 'Publik')
-	assert.equal(viewerLabel(settings, { pad: state('pad', 'gamepad') }), '')
+	// No DJI controller: the camera picked in the window (the first, here)
+	assert.equal(viewerLabel(settings, { pad: state('pad', 'gamepad') }), 'Scen')
 
 	// Tally of the DJI controller's camera (b = input 2); the gamepad's camera doesn't count
 	const both = { 'dji:1': state('dji:1', 'dji'), pad: state('pad', 'gamepad') }
