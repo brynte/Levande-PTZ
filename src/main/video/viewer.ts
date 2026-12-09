@@ -6,6 +6,7 @@
  */
 
 import type { ViewerTally } from './label.js'
+import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
@@ -85,6 +86,8 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 	readonly #ws = new WebSocketServer({ noServer: true, perMessageDeflate: false })
 	readonly #viewers = new Set<Viewer>()
 	/** Shown over the picture: the camera the controller holding the screen is pointed at */
+	/** New each time the app starts, so open pages notice and load the page again */
+	readonly #started = randomUUID()
 	#label = ''
 	#tally: ViewerTally = ''
 
@@ -219,7 +222,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 			pending: undefined,
 		}
 		this.#viewers.add(viewer)
-		socket.send(JSON.stringify({ label: this.#label, tally: this.#tally }))
+		socket.send(JSON.stringify({ label: this.#label, tally: this.#tally, started: this.#started }))
 		this.emit('viewers', this.#viewers.size)
 		if (format === 'jpeg') this.emit('jpeg', true)
 		this.emit('keyframe')

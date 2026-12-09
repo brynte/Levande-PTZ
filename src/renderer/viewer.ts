@@ -409,6 +409,9 @@ function mediaSourcePlayer(): Player {
 	}
 }
 
+/** The app's start this page was loaded under; a different one means the page may be out of date */
+let serverStarted: string | undefined
+
 function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 	let socket: WebSocket | undefined
 	let retry: ReturnType<typeof setTimeout> | undefined
@@ -430,7 +433,12 @@ function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 		}
 		current.onmessage = (event) => {
 			if (typeof event.data === 'string') {
-				const config = JSON.parse(event.data) as { codec?: string; label?: string; tally?: string }
+				const config = JSON.parse(event.data) as { codec?: string; label?: string; tally?: string; started?: string }
+				if (config.started) {
+					// The app was restarted, perhaps updated: load this page again
+					if (serverStarted && serverStarted !== config.started) return location.reload()
+					serverStarted = config.started
+				}
 				if (config.codec) player.codec(config.codec)
 				if (config.label !== undefined) showLabel(config.label, config.tally)
 			} else player.data(event.data as ArrayBuffer)
