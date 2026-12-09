@@ -2,12 +2,26 @@ import { EventEmitter } from 'node:events'
 import * as cmd from './commands.js'
 import { createTransport, type ViscaTransport, type ViscaTransportKind } from './transports.js'
 import type { ViscaReply } from './replies.js'
-import type { CameraCommand, CameraConfig, CameraLink, LinkEvents } from './camera.js'
+import { checkViscaBytes, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from './camera.js'
+
+/** How long an inquiry waits for its answer before giving up */
+const INQUIRY_TIMEOUT = 1000
+
+/** An inquiry waiting for its answer. A ping's answer only shows the camera is there. */
+interface Asked {
+	resolve?: (data: number[]) => void
+	reject?: (error: Error) => void
+}
 
 /** A camera spoken to in VISCA, over any of its transports */
 export class ViscaLink extends EventEmitter<LinkEvents> implements CameraLink {
 	readonly #config: CameraConfig
 	readonly #transport: ViscaTransport
+	/**
+	 * Inquiries in the order sent. VISCA answers an inquiry on socket 0 with nothing to match it
+	 * by, but in order, so each answer goes to the oldest one still waiting.
+	 */
+	readonly #asked: Asked[] = []
 
 	constructor(config: CameraConfig) {
 		super()
@@ -62,14 +76,42 @@ export class ViscaLink extends EventEmitter<LinkEvents> implements CameraLink {
 				return this.#transport.send(cmd.onePushFocus(a), 'command')
 			case 'gain':
 				return this.#transport.send(cmd.gain(a, command.direction), 'command')
+			case 'visca':
+				return this.#transport.send(Buffer.from([cmd.header(a), ...checkViscaBytes(command.bytes), 0xff]), 'command')
 		}
 	}
 
 	ping(): void {
+		this.#ask({})
 		this.#transport.send(cmd.powerInquiry(this.#config.address), 'inquiry')
 	}
 
+	inquire(bytes: number[]): Promise<number[]> {
+		const message = Buffer.from([cmd.header(this.#config.address), ...checkViscaBytes(bytes), 0xff])
+		return new Promise((resolve, reject) => {
+			this.#ask({ resolve, reject })
+			this.#transport.send(message, 'inquiry')
+		})
+	}
+
+	#ask(asked: Asked): void {
+		this.#asked.push(asked)
+		setTimeout(() => {
+			const i = this.#asked.indexOf(asked)
+			if (i < 0) return
+			this.#asked.splice(i, 1)
+			asked.reject?.(new Error('The camera did not answer'))
+		}, INQUIRY_TIMEOUT)
+	}
+
 	#handleReply(reply: ViscaReply): void {
+		// Answers to inquiries come on socket 0; commands' acks and completions on 1 or 2
+		if ((reply.kind === 'completion' || reply.kind === 'error') && reply.socket === 0) {
+			const asked = this.#asked.shift()
+			if (reply.kind === 'completion') asked?.resolve?.([...reply.data])
+			else asked?.reject?.(new Error(reply.message))
+		}
+
 		// Buffer-full and cancelled are routine under fast stick movement, not worth surfacing
 		const routine = reply.kind === 'error' && (reply.code === 0x03 || reply.code === 0x04)
 		if (routine) this.emit('reply', {})

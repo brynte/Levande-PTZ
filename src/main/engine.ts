@@ -147,6 +147,13 @@ export class Engine extends EventEmitter<EngineEvents> {
 		if (cameraId) this.#runOnCamera(cameraId, action)
 	}
 
+	/** Ask a VISCA camera an inquiry, for the VISCA window; rejects with a readable reason */
+	inquire(cameraId: string, bytes: number[]): Promise<number[]> {
+		const camera = this.#cameras.get(cameraId)
+		if (!camera) return Promise.reject(new Error('No such camera'))
+		return camera.inquire(bytes)
+	}
+
 	/**
 	 * Move a camera on behalf of `key` (an API client, say) until told otherwise. Merged with any
 	 * controllers on the same camera, whichever pushes harder winning, exactly as for two controllers.

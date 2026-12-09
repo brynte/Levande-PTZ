@@ -20,7 +20,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
-import { GAIN_VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 
 /** A camera is channel 0 */
 export const CHANNEL = 0
@@ -111,6 +111,8 @@ export function commandRequest(command: CameraCommand): SunapiRequest | { savePr
 			return cgi('image', 'focus', 'control', { Mode: 'SimpleFocus' })
 		case 'gain':
 			return GAIN_VISCA_ONLY
+		case 'visca':
+			return VISCA_ONLY
 	}
 }
 
@@ -133,6 +135,8 @@ function describeCommand(command: CameraCommand): string {
 			return 'one-push focus'
 		case 'gain':
 			return 'gain'
+		case 'visca':
+			return 'a VISCA command'
 	}
 }
 

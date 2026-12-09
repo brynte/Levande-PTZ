@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+		/>
+		<title>VISCA</title>
+		<link rel="stylesheet" href="visca.css" />
+	</head>
+	<body>
+		<header>
+			<h1>VISCA</h1>
+			<select id="camera" title="Camera"></select>
+			<span id="status" class="pill"></span>
+			<div class="spacer"></div>
+			<span id="read-at" class="muted"></span>
+			<button id="read" class="button secondary small">Read from camera</button>
+		</header>
+		<div class="layout">
+			<nav id="nav"></nav>
+			<main id="sections">
+				<p id="empty" class="muted" hidden>No VISCA cameras. Add one in the main window.</p>
+			</main>
+		</div>
+		<template id="raw-template">
+			<section class="card" id="section-raw">
+				<h2>Any VISCA message</h2>
+				<p class="muted">
+					In hex, with or without the address byte and FF: 01 04 07 02 zooms in, 09 04 47 asks the zoom
+					position. An inquiry (09 …) shows the camera's answer.
+				</p>
+				<form id="raw-form" class="raw">
+					<input id="raw-input" placeholder="01 04 07 02" spellcheck="false" autocomplete="off" />
+					<button class="button small">Send</button>
+				</form>
+				<ol id="raw-log" class="log"></ol>
+			</section>
+		</template>
+		<script type="module" src="../../dist/renderer/visca.js"></script>
+	</body>
+</html>

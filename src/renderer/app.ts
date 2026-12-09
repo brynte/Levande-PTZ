@@ -260,6 +260,7 @@ function renderCameraView(): void {
 
 	const drivers = settings.controllers.filter((c) => c.cameraId === camera.id && state.controllers[c.id])
 	$('#camera-drivers').textContent = drivers.length ? `Driven by ${drivers.map((c) => c.name).join(', ')}` : ''
+	$('#open-visca').hidden = protocolOf(camera.kind) !== 'visca'
 	renderCameraForm()
 	renderCameraMotion()
 }
@@ -1068,6 +1069,7 @@ function setupActions(): void {
 	}
 	$('#add-camera').addEventListener('click', () => void addCamera())
 	$('#empty-add-camera').addEventListener('click', () => void addCamera())
+	$('#open-visca').addEventListener('click', () => void api.openVisca(settings.activeCameraId))
 	$<HTMLInputElement>('#store-mode').addEventListener('change', (e) =>
 		setStoreMode((e.target as HTMLInputElement).checked),
 	)

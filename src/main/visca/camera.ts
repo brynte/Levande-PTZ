@@ -109,9 +109,25 @@ export type CameraCommand =
 	| { type: 'onePushFocus' }
 	/** One step of gain up or down */
 	| { type: 'gain'; direction: 1 | -1 }
+	/** Any VISCA command, as the bytes between the address byte and the FF terminator */
+	| { type: 'visca'; bytes: number[] }
 
 /** What a camera that can't step its gain answers */
 export const GAIN_VISCA_ONLY = 'Gain up/down works on VISCA cameras only'
+/** What a camera spoken to in another protocol answers a raw VISCA command */
+export const VISCA_ONLY = 'This camera is not spoken to in VISCA'
+
+/** A raw VISCA message body must be bytes below FF, which ends a message, and fit in 16 bytes */
+export function checkViscaBytes(bytes: unknown): number[] {
+	if (
+		!Array.isArray(bytes) ||
+		bytes.length < 1 ||
+		bytes.length > 14 ||
+		!bytes.every((b) => Number.isInteger(b) && b >= 0 && b < 0xff)
+	)
+		throw new RangeError('A VISCA message is 1-14 bytes of 00-FE between the address and FF')
+	return bytes as number[]
+}
 
 export interface LinkEvents {
 	/** Connected means the link is up, not that a camera has answered on it */
@@ -136,6 +152,11 @@ export interface CameraLink extends EventEmitter<LinkEvents> {
 	command(command: CameraCommand): void
 	/** Ask the camera something harmless, to see that it is still there */
 	ping(): void
+	/**
+	 * A VISCA inquiry (`09 ...`), answered with the reply's data bytes. Only VISCA links have it.
+	 * Rejects when the camera answers with an error or not at all.
+	 */
+	inquire?(bytes: number[]): Promise<number[]>
 }
 
 export function createLink(config: CameraConfig): CameraLink {
@@ -240,6 +261,12 @@ export class Camera extends EventEmitter<CameraEvents> {
 
 	command(command: CameraCommand): void {
 		this.#queue.push(command)
+	}
+
+	/** Ask the camera a VISCA inquiry; see CameraLink.inquire */
+	inquire(bytes: number[]): Promise<number[]> {
+		if (!this.#link.inquire) return Promise.reject(new Error(VISCA_ONLY))
+		return this.#link.inquire(checkViscaBytes(bytes))
 	}
 
 	#setStatus(update: Partial<CameraStatus>): void {

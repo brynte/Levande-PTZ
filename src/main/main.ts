@@ -25,6 +25,8 @@ import { discover } from './onvif/discovery.js'
 import { Updater } from './updater.js'
 import { VideoService } from './video/service.js'
 import { viewerLabel } from './video/label.js'
+import { VISCA_CATALOGUE } from './visca/catalogue.js'
+import { readControls, sendControl, sendRaw } from './visca/panel.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 
@@ -40,6 +42,8 @@ let engine: Engine | undefined
 let api: ApiServer | undefined
 let video: VideoService | undefined
 let window: BrowserWindow | undefined
+/** The VISCA window, with every VISCA function for one camera at a time */
+let viscaWindow: BrowserWindow | undefined
 /** Who the engine thinks is moving a camera when it's the window's own controls */
 const WINDOW_MOTION = 'window:'
 let tray: TrayHandle | undefined
@@ -185,6 +189,45 @@ function showWindow(): void {
 
 function send(channel: string, payload: unknown): void {
 	if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
+	if (viscaWindow && !viscaWindow.isDestroyed()) viscaWindow.webContents.send(channel, payload)
+}
+
+/** Open the VISCA window, or bring it forward, showing `cameraId` */
+function openViscaWindow(cameraId: string | undefined): void {
+	if (viscaWindow && !viscaWindow.isDestroyed()) {
+		if (cameraId) viscaWindow.webContents.send('visca-camera', cameraId)
+		viscaWindow.show()
+		viscaWindow.focus()
+		return
+	}
+	const w = new BrowserWindow({
+		width: 980,
+		height: 820,
+		minWidth: 640,
+		minHeight: 480,
+		title: 'VISCA',
+		backgroundColor: '#15171a',
+		show: false,
+		webPreferences: {
+			preload: path.join(__dirname, '../preload/preload.js'),
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true,
+		},
+	})
+	viscaWindow = w
+	w.webContents.on('console-message', (event) => {
+		if (event.level === 'warning' || event.level === 'error') console.error(`[visca] ${event.message}`)
+	})
+	w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+	w.webContents.on('will-navigate', (event) => event.preventDefault())
+	w.on('closed', () => {
+		if (viscaWindow === w) viscaWindow = undefined
+	})
+	w.once('ready-to-show', () => w.show())
+	void w.loadFile(path.join(app.getAppPath(), 'src/renderer/visca.html'), {
+		query: cameraId ? { camera: cameraId } : {},
+	})
 }
 
 function editController(e: Engine, id: string, change: (c: Settings['controllers'][number], s: Settings) => void) {
@@ -271,6 +314,22 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		}),
 	)
 	ipcMain.handle('camera:action', (_event, action: CameraAction) => e.cameraAction(action))
+
+	// The VISCA window. Failures come back as { error } so the window can show them in place.
+	const answer = async <T>(work: () => Promise<T>): Promise<{ result?: T; error?: string }> => {
+		try {
+			return { result: await work() }
+		} catch (error) {
+			return { error: (error as Error).message }
+		}
+	}
+	ipcMain.handle('visca:open', (_event, cameraId?: string) => openViscaWindow(cameraId))
+	ipcMain.handle('visca:catalogue', () => VISCA_CATALOGUE)
+	ipcMain.handle('visca:read', (_event, cameraId: string) => answer(() => readControls(e, cameraId)))
+	ipcMain.handle('visca:send', (_event, cameraId: string, controlId: string, arg: number, step?: boolean) =>
+		answer(() => sendControl(e, cameraId, controlId, arg, step === true)),
+	)
+	ipcMain.handle('visca:raw', (_event, cameraId: string, text: string) => answer(() => sendRaw(e, cameraId, text)))
 	// Held movement from the window's own controls, as fractions of top speed. One key, so moving
 	// another camera takes over from the last rather than leaving it running.
 	ipcMain.handle('camera:move', (_event, cameraId: string, fraction: Partial<MotionFraction>) =>

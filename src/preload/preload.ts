@@ -9,6 +9,12 @@ const api = {
 	removeCamera: (id: string) => ipcRenderer.invoke('camera:remove', id),
 	selectCamera: (id: string) => ipcRenderer.invoke('camera:select', id),
 	cameraAction: (action: unknown) => ipcRenderer.invoke('camera:action', action),
+	openVisca: (cameraId?: string) => ipcRenderer.invoke('visca:open', cameraId),
+	viscaCatalogue: () => ipcRenderer.invoke('visca:catalogue'),
+	viscaRead: (cameraId: string) => ipcRenderer.invoke('visca:read', cameraId),
+	viscaSend: (cameraId: string, controlId: string, arg: number, step?: boolean) =>
+		ipcRenderer.invoke('visca:send', cameraId, controlId, arg, step),
+	viscaRaw: (cameraId: string, text: string) => ipcRenderer.invoke('visca:raw', cameraId, text),
 	moveCamera: (cameraId: string, fraction: unknown) => ipcRenderer.invoke('camera:move', cameraId, fraction),
 	stopCamera: () => ipcRenderer.invoke('camera:stop'),
 	listSerialPorts: () => ipcRenderer.invoke('serial:list'),
@@ -30,7 +36,14 @@ const api = {
 	sendGamepads: (pads: unknown) => ipcRenderer.send('gamepads', pads),
 
 	on: (
-		channel: 'state' | 'settings' | 'api-status' | 'video-status' | 'network-status' | 'camera-action',
+		channel:
+			| 'state'
+			| 'settings'
+			| 'api-status'
+			| 'video-status'
+			| 'network-status'
+			| 'camera-action'
+			| 'visca-camera',
 		listener: (payload: unknown) => void,
 	) => {
 		const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload)

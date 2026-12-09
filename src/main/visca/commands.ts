@@ -10,7 +10,7 @@
 const TERMINATOR = 0xff
 
 /** Camera addresses run 1-7. Over IP only address 1 is used. */
-function header(address: number): number {
+export function header(address: number): number {
 	if (!Number.isInteger(address) || address < 1 || address > 7) throw new RangeError(`Invalid VISCA address ${address}`)
 	return 0x80 | address
 }

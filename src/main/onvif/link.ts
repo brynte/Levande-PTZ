@@ -14,7 +14,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { parseChallenge, digestHeader } from '../canon/xc.js'
-import { GAIN_VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 import * as soap from './soap.js'
 
 type Challenge = ReturnType<typeof parseChallenge>
@@ -137,6 +137,8 @@ export class OnvifLink extends EventEmitter<LinkEvents> implements CameraLink {
 				)
 			case 'gain':
 				return void this.emit('reply', { error: GAIN_VISCA_ONLY })
+			case 'visca':
+				return void this.emit('reply', { error: VISCA_ONLY })
 			case 'onePushFocus':
 				return this.#send(async (s) => {
 					await this.#call(s, soap.setFocusMode(this.#imagingSource(s), true))
