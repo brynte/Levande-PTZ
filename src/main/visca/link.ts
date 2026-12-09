@@ -78,6 +78,12 @@ export class ViscaLink extends EventEmitter<LinkEvents> implements CameraLink {
 				return this.#transport.send(cmd.gain(a, command.direction), 'command')
 			case 'visca':
 				return this.#transport.send(Buffer.from([cmd.header(a), ...checkViscaBytes(command.bytes), 0xff]), 'command')
+			case 'tally':
+				// Sony's tally command: 01 7E 01 0A 00 02 on, 03 off
+				return this.#transport.send(
+					Buffer.from([cmd.header(a), 0x01, 0x7e, 0x01, 0x0a, 0x00, command.on ? 0x02 : 0x03, 0xff]),
+					'command',
+				)
 		}
 	}
 

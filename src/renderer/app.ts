@@ -8,6 +8,7 @@ import type { ControllerKind } from '../main/controllers/types.js'
 import type { ApiStatus } from '../main/api.js'
 import type { VideoStatus } from '../main/video/service.js'
 import type { AtemStatus } from '../main/tally/atem.js'
+import type { PanelStatus } from '../main/panels/server.js'
 import type { NetworkInfo, NetworkStatus } from '../main/network.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
 
@@ -42,6 +43,8 @@ interface InitData {
 	version: string
 	apiStatus: ApiStatus
 	tallyStatus: AtemStatus
+	panelStatus: PanelStatus | undefined
+	localAddresses: { address: string; name: string }[]
 	videoStatus: VideoStatus
 	networkStatus: NetworkStatus
 	videoSizes: { width: number; height: number }[]
@@ -61,6 +64,8 @@ let layouts: InitData['layouts']
 type Selection = { type: 'camera'; id: string } | { type: 'controller'; id: string } | { type: 'settings' } | undefined
 let apiStatus: ApiStatus
 let tallyStatus: AtemStatus
+let panelStatus: PanelStatus | undefined
+let localAddresses: { address: string; name: string }[] = []
 let videoStatus: VideoStatus
 let networkStatus: NetworkStatus
 let videoSizes: InitData['videoSizes'] = []
@@ -147,6 +152,43 @@ function onAir(cameraId: string): boolean {
 	return !!input && tallyStatus.connected && tallyStatus.tally.program.includes(input)
 }
 
+/** The camera's panel address picker, and what controllers sent to it */
+function renderCameraPanels(camera: CameraConfig): void {
+	const select = $<HTMLSelectElement>('#camera-panel-address')
+	const current = settings.panels[camera.id] ?? ''
+	const owner = (address: string) =>
+		Object.entries(settings.panels).find(([id, a]) => a === address && id !== camera.id)?.[0]
+	const options = [new Option('None', '')]
+	const addresses = [...localAddresses]
+	if (current && !addresses.some((a) => a.address === current)) addresses.push({ address: current, name: 'not on this computer' })
+	for (const { address, name } of addresses) {
+		const other = owner(address)
+		options.push(new Option(`${address} (${name})${other ? ` – now ${cameraName(other)}` : ''}`, address))
+	}
+	if (document.activeElement !== select) {
+		select.replaceChildren(...options)
+		select.value = current
+	}
+	const status = panelStatus?.cameras[camera.id]
+	const detail = $('#camera-panel-detail')
+	const log = $<HTMLPreElement>('#camera-panel-log')
+	if (!current) {
+		detail.textContent = ''
+		log.hidden = true
+		return
+	}
+	const problems = [status?.error, panelStatus?.http.error].filter(Boolean)
+	detail.textContent = problems.length
+		? problems.join('. ')
+		: status?.controllers.length
+			? `Controlled from ${status.controllers.join(', ')}`
+			: `Waiting for a controller: enter ${current} as this camera's address in it`
+	const lines = (panelStatus?.log ?? []).filter((line) => line.includes(`→ ${current}:`)).slice(-40)
+	log.hidden = !lines.length
+	log.textContent = lines.join('\n')
+	log.scrollTop = log.scrollHeight
+}
+
 /** The camera's ATEM input picker, from the inputs the switcher lists */
 function renderCameraTally(camera: CameraConfig): void {
 	const select = $<HTMLSelectElement>('#camera-atem-input')
@@ -160,10 +202,10 @@ function renderCameraTally(camera: CameraConfig): void {
 		...inputs.map((i) => new Option(i.name ? `${i.id}: ${i.name}` : `Input ${i.id}`, String(i.id))),
 	)
 	select.value = String(current)
-	const visca = protocolOf(camera.kind) === 'visca'
-	select.disabled = !visca
-	$('#camera-tally-detail').textContent = !visca
-		? 'Tally is sent to VISCA cameras only'
+	const hasTally = ['visca', 'panasonic', 'canon'].includes(protocolOf(camera.kind))
+	select.disabled = !hasTally
+	$('#camera-tally-detail').textContent = !hasTally
+		? 'Tally is sent to VISCA, Panasonic and Canon cameras only'
 		: !settings.tally.atemHost
 			? 'Give the ATEM address under Settings to use tally'
 			: !tallyStatus.connected
@@ -301,6 +343,7 @@ function renderCameraView(): void {
 	$('#camera-drivers').textContent = drivers.length ? `Driven by ${drivers.map((c) => c.name).join(', ')}` : ''
 	$('#open-visca').hidden = protocolOf(camera.kind) !== 'visca'
 	renderCameraTally(camera)
+	renderCameraPanels(camera)
 	renderCameraForm()
 	renderCameraMotion()
 }
@@ -983,6 +1026,18 @@ function setupSettingsView(): void {
 		e.preventDefault()
 		void api.saveTally({ atemHost: tallyHostField().value, aux: Number(tallyAuxField().value) })
 	})
+	$<HTMLSelectElement>('#camera-panel-address').addEventListener('focus', () => {
+		// Addresses come and go with the network: list them afresh
+		void api.panelAddresses().then((list: unknown) => {
+			localAddresses = list as typeof localAddresses
+		})
+	})
+	$<HTMLSelectElement>('#camera-panel-address').addEventListener('change', (e) => {
+		const camera = activeCamera()
+		const address = (e.target as HTMLSelectElement).value
+		;(e.target as HTMLSelectElement).blur()
+		if (camera) void api.setPanelAddress(camera.id, address)
+	})
 	$<HTMLSelectElement>('#camera-atem-input').addEventListener('change', (e) => {
 		const camera = activeCamera()
 		const input = Number((e.target as HTMLSelectElement).value)
@@ -1175,6 +1230,8 @@ async function main(): Promise<void> {
 	layouts = init.layouts
 	apiStatus = init.apiStatus
 	tallyStatus = init.tallyStatus
+	panelStatus = init.panelStatus
+	localAddresses = init.localAddresses
 	videoStatus = init.videoStatus
 	networkStatus = init.networkStatus
 	videoSizes = init.videoSizes
@@ -1190,6 +1247,12 @@ async function main(): Promise<void> {
 	renderPresets()
 	renderAll()
 	startGamepadPolling()
+
+	api.on('panel-status', (payload) => {
+		panelStatus = payload as PanelStatus
+		const camera = activeCamera()
+		if (selection?.type === 'camera' && camera) renderCameraPanels(camera)
+	})
 
 	api.on('tally-status', (payload) => {
 		tallyStatus = payload as AtemStatus

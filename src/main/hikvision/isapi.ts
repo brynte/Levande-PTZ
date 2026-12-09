@@ -19,7 +19,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
-import { GAIN_VISCA_ONLY, VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, VISCA_ONLY, NO_TALLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 
 /** A dome is channel 1. An NVR passes PTZ through on the channel the camera is plugged into. */
 export const CHANNEL = 1
@@ -120,6 +120,8 @@ export function commandRequest(command: CameraCommand): IsapiRequest | { focusSt
 			return GAIN_VISCA_ONLY
 		case 'visca':
 			return VISCA_ONLY
+		case 'tally':
+			return NO_TALLY
 	}
 }
 
@@ -140,6 +142,8 @@ function describeCommand(command: CameraCommand): string {
 			return 'gain'
 		case 'visca':
 			return 'a VISCA command'
+		case 'tally':
+			return 'tally'
 	}
 }
 

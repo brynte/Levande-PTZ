@@ -98,6 +98,9 @@ export function commandRequest(command: CameraCommand): XcRequest | string {
 			return GAIN_VISCA_ONLY
 		case 'visca':
 			return VISCA_ONLY
+		case 'tally':
+			// The program (red) tally lamp
+			return control(['tally', command.on ? 'on' : 'off'], ['tally.mode', 'program'])
 	}
 }
 

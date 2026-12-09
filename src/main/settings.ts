@@ -105,6 +105,11 @@ export interface Settings {
 	api: ApiSettings
 	video: VideoSettings
 	tally: TallySettings
+	/**
+	 * Each camera's panel address, by camera id: one of this computer's IP addresses, which hardware
+	 * controllers (AW-RP60, RC-IP100, RM-IP500) are given as the camera's address
+	 */
+	panels: Record<string, string>
 	cameras: CameraConfig[]
 	/** The camera the window is showing, and the one on-screen presets act on */
 	activeCameraId: string | undefined
@@ -277,6 +282,19 @@ function migrateLegacyMapping(m: unknown): Mapping | undefined {
 	return sanitiseMapping(out)
 }
 
+function sanitisePanels(raw: unknown, cameraIds: Set<string>): Record<string, string> {
+	const panels: Record<string, string> = {}
+	const taken = new Set<string>()
+	for (const [cameraId, address] of Object.entries((raw ?? {}) as Record<string, unknown>)) {
+		const a = typeof address === 'string' ? address.trim() : ''
+		// One camera per address
+		if (!cameraIds.has(cameraId) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(a) || taken.has(a)) continue
+		taken.add(a)
+		panels[cameraId] = a
+	}
+	return panels
+}
+
 function sanitiseTally(raw: Partial<TallySettings> | undefined, cameraIds: Set<string>): TallySettings {
 	const inputs: Record<string, number> = {}
 	for (const [cameraId, input] of Object.entries(raw?.inputs ?? {}))
@@ -300,6 +318,7 @@ export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown })
 		},
 		video: sanitiseVideo(raw.video),
 		tally: sanitiseTally(raw.tally, cameraIds),
+		panels: sanitisePanels(raw.panels, cameraIds),
 		cameras,
 		activeCameraId: raw.activeCameraId && cameraIds.has(raw.activeCameraId) ? raw.activeCameraId : cameras[0]?.id,
 		controllers,

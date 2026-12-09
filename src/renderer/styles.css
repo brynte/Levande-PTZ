@@ -688,3 +688,16 @@ code {
 	color: var(--bad);
 	font-weight: 600;
 }
+
+/* What hardware controllers sent to a camera's panel address */
+.panel-log {
+	max-height: 14em;
+	overflow: auto;
+	margin: 8px 0 0;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: rgba(0, 0, 0, 0.25);
+	font-size: 12px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+}

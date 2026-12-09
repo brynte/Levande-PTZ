@@ -28,7 +28,8 @@ import { viewerCamera, viewerLabel, viewerTally } from './video/label.js'
 import { VISCA_CATALOGUE } from './visca/catalogue.js'
 import { readControls, sendControl, sendRaw } from './visca/panel.js'
 import { AtemTally } from './tally/atem.js'
-import { AuxFollower, TallyDriver, tallyBytes, wantedTally } from './tally/driver.js'
+import { localAddresses, PanelServer } from './panels/server.js'
+import { AuxFollower, TALLY_PROTOCOLS, TallyDriver, wantedTally } from './tally/driver.js'
 import { protocolOf, type TransportKind } from './visca/transports.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
@@ -46,6 +47,7 @@ let api: ApiServer | undefined
 let video: VideoService | undefined
 /** Tally from an ATEM switcher */
 const atem = new AtemTally()
+let panelServer: PanelServer | undefined
 /** How often every camera's tally is sent again, in case a message was lost */
 const TALLY_REFRESH = 3000
 let window: BrowserWindow | undefined
@@ -267,6 +269,8 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		apiStatus: apiServer.status,
 		videoStatus: videoService.status,
 		tallyStatus: atem.status,
+		panelStatus: panelServer?.status,
+		localAddresses: localAddresses(),
 		videoSizes: VIDEO_SIZES,
 		videoRates: VIDEO_RATES,
 		networkStatus: networkStatus(e.settings),
@@ -285,10 +289,10 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	e.on('settings', sendNetworks)
 
 	// Tally: the switcher's program on the cameras' lamps
-	const tally = new TallyDriver((cameraId, on) => e.cameraAction({ type: 'visca', bytes: tallyBytes(on) }, cameraId))
+	const tally = new TallyDriver((cameraId, on) => e.cameraAction({ type: 'tally', on }, cameraId))
 	const applyTally = (all = false) =>
 		tally.update(
-			wantedTally(e.settings, atem.status, (kind) => protocolOf(kind as TransportKind) === 'visca'),
+			wantedTally(e.settings, atem.status, (kind) => TALLY_PROTOCOLS.includes(protocolOf(kind as TransportKind))),
 			all,
 		)
 	// The camera name and its tally over the picture sent to the controller
@@ -327,6 +331,31 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			else delete s.tally.inputs[cameraId]
 		}),
 	)
+
+	// Hardware controllers taking PTZ Pilot for their cameras
+	const panels = new PanelServer({
+		setExternalMotion: (key, cameraId, fraction) => e.setExternalMotion(key, cameraId, fraction),
+		clearExternalMotion: (prefix) => e.clearExternalMotion(prefix),
+		cameraAction: (action, cameraId) => e.cameraAction(action, cameraId),
+		inquire: (cameraId, bytes) => e.inquire(cameraId, bytes),
+		isVisca: (cameraId) => {
+			const camera = e.settings.cameras.find((c) => c.id === cameraId)
+			return !!camera && protocolOf(camera.kind) === 'visca'
+		},
+	})
+	panelServer = panels
+	panels.on('status', (status) => send('panel-status', status))
+	panels.apply(e.settings.panels)
+	ipcMain.handle('panels:address', (_event, cameraId: string, address: string) =>
+		e.updateSettings((s) => {
+			const a = String(address ?? '').trim()
+			// An address goes to one camera: taking it moves it here
+			for (const [id, other] of Object.entries(s.panels)) if (other === a) delete s.panels[id]
+			if (a) s.panels[cameraId] = a
+			else delete s.panels[cameraId]
+		}),
+	)
+	ipcMain.handle('panels:addresses', () => localAddresses())
 
 	ipcMain.handle('api:save', (_event, config: Partial<Settings['api']>) =>
 		e.updateSettings((s) => {
@@ -452,6 +481,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		atem.setHost(settings.tally.atemHost)
 		applyTally()
 		followAux()
+		panels.apply(settings.panels)
 	})
 }
 
@@ -524,6 +554,7 @@ app.on('before-quit', (event) => {
 	// However shutdown goes, don't let it keep the app from quitting
 	video?.removeAllListeners()
 	atem.stop()
+	void panelServer?.stop()
 	const stopping = Promise.allSettled([api?.stop(), e.stop(), video?.stop()])
 	void Promise.race([stopping, new Promise((resolve) => setTimeout(resolve, 2000))]).finally(() => {
 		tray?.destroy()

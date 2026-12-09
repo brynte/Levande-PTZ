@@ -111,9 +111,13 @@ export type CameraCommand =
 	| { type: 'gain'; direction: 1 | -1 }
 	/** Any VISCA command, as the bytes between the address byte and the FF terminator */
 	| { type: 'visca'; bytes: number[] }
+	/** The camera's tally lamp (red) on or off */
+	| { type: 'tally'; on: boolean }
 
 /** What a camera that can't step its gain answers */
 export const GAIN_VISCA_ONLY = 'Gain up/down works on VISCA cameras only'
+/** What a camera without a tally command in its protocol answers */
+export const NO_TALLY = 'Tally works on VISCA, Panasonic and Canon cameras only'
 /** What a camera spoken to in another protocol answers a raw VISCA command */
 export const VISCA_ONLY = 'This camera is not spoken to in VISCA'
 

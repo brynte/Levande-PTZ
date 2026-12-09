@@ -197,7 +197,8 @@ class SharedSonySocket {
 	}
 
 	#bind(port: number): dgram.Socket {
-		const socket = dgram.createSocket('udp4')
+		// Shared with the panel server, which opens 52381 on panel addresses (see panels/server.ts)
+		const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true })
 		socket.on('message', (data, rinfo) => {
 			for (const handlers of this.#routes.get(rinfo.address) ?? []) handlers.onMessage(data)
 		})

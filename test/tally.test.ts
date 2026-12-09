@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import dgram from 'node:dgram'
 import { once } from 'node:events'
 import { AtemTally, HELLO, ackPacket, parsePacket, parseTallyBySource, setAuxPacket, type AtemStatus } from '../src/main/tally/atem.js'
-import { AuxFollower, TallyDriver, tallyBytes, wantedTally } from '../src/main/tally/driver.js'
+import { AuxFollower, TallyDriver, wantedTally } from '../src/main/tally/driver.js'
 import { sanitiseSettings } from '../src/main/settings.js'
 
 /** A switcher's packet: flags, session, its packet id, then commands */
@@ -165,5 +165,4 @@ test('tally: the camera on program lit, the others dark, only on change', () => 
 	sent.length = 0
 	driver.update(new Map([['b', false]]))
 	assert.deepEqual(sent, [['a', false]])
-	assert.deepEqual(tallyBytes(true), [0x01, 0x7e, 0x01, 0x0a, 0x00, 0x02])
 })

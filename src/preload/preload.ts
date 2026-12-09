@@ -31,6 +31,8 @@ const api = {
 
 	saveApi: (config: unknown) => ipcRenderer.invoke('api:save', config),
 	saveVideo: (config: unknown) => ipcRenderer.invoke('video:save', config),
+	setPanelAddress: (cameraId: string, address: string) => ipcRenderer.invoke('panels:address', cameraId, address),
+	panelAddresses: () => ipcRenderer.invoke('panels:addresses'),
 	saveTally: (config: { atemHost?: string; aux?: number }) => ipcRenderer.invoke('tally:save', config),
 	setTallyInput: (cameraId: string, input: number | null) => ipcRenderer.invoke('tally:input', cameraId, input),
 
@@ -46,7 +48,8 @@ const api = {
 			| 'network-status'
 			| 'camera-action'
 			| 'visca-camera'
-			| 'tally-status',
+			| 'tally-status'
+			| 'panel-status',
 		listener: (payload: unknown) => void,
 	) => {
 		const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload)

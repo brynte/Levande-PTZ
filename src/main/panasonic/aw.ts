@@ -78,6 +78,9 @@ export function commandRequest(command: CameraCommand): AwRequest | string {
 			return GAIN_VISCA_ONLY
 		case 'visca':
 			return VISCA_ONLY
+		case 'tally':
+			// Red tally
+			return { cgi: 'aw_cam', cmd: `TLR:${command.on ? 1 : 0}` }
 	}
 }
 

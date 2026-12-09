@@ -164,6 +164,24 @@
 					</div>
 					<p id="camera-tally-detail" class="muted"></p>
 				</section>
+
+				<section class="panel" id="camera-panels-panel">
+					<h2>Control panels</h2>
+					<p class="muted">
+						Lets a Panasonic AW-RP60, Canon RC-IP100 or Sony RM-IP500 drive this camera through PTZ Pilot. Give the
+						camera one of this computer's IP addresses here, and enter that address as the camera's address in the
+						controller. Each camera needs an address of its own: add more in the system's network settings (duplicate
+						the network service and give it a manual address).
+					</p>
+					<div class="form-grid">
+						<label
+							>Panel address
+							<select id="camera-panel-address"></select>
+						</label>
+					</div>
+					<p id="camera-panel-detail" class="muted"></p>
+					<pre id="camera-panel-log" class="panel-log" hidden></pre>
+				</section>
 			</div>
 
 			<!-- A controller -->
@@ -275,7 +293,7 @@
 					</div>
 					<p class="muted">
 						Lights the tally lamp of the camera on program. Give each camera its ATEM input under the camera's Tally
-						settings. VISCA cameras only.
+						settings. VISCA, Panasonic and Canon cameras.
 					</p>
 					<form id="tally-form" class="form-grid">
 						<label>ATEM address <input name="atemHost" placeholder="e.g. 192.168.10.240, empty for off" /></label>
