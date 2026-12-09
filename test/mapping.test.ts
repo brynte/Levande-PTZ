@@ -207,3 +207,17 @@ test('an RC Pro starts with camera switching, gain, focus and presets on its but
 	} as never)
 	assert.deepEqual(settings.controllers[0].buttons.fiveDown, { type: 'gain', direction: -1 })
 })
+
+test('saved layouts: kept with their tuning, unknown kinds and empty ones dropped', () => {
+	const s = sanitiseSettings({
+		savedLayouts: [
+			{ id: 'x', name: ' Mine ', kind: 'dji', axes: { rightX: { action: 'pan', curve: 2.5, maxSpeed: 0.4 } } },
+			{ id: 'y', name: 'Odd', kind: 'joystick', axes: { x: { action: 'pan' } } },
+			{ id: 'z', name: 'Empty', kind: 'gamepad', axes: {} },
+		],
+	} as never)
+	assert.equal(s.savedLayouts.length, 1)
+	assert.equal(s.savedLayouts[0]!.name, 'Mine')
+	assert.equal(s.savedLayouts[0]!.axes.rightX!.action, 'pan')
+	assert.equal(s.savedLayouts[0]!.axes.rightX!.curve, 2.5)
+})

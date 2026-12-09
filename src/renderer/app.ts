@@ -770,9 +770,28 @@ function renderLayoutPicker(c: ControllerSettings): void {
 	)
 	const most = Math.max(0, ...fits.map(([, l]) => Object.keys(l.actions).length))
 	const options = fits.filter(([, l]) => Object.keys(l.actions).length === most)
-	select.replaceChildren(new Option('Custom', ''), ...options.map(([id, l]) => new Option(l.label, id)))
-	select.value =
-		options.find(([, l]) => axisIds.every((axis) => (l.actions[axis] ?? 'none') === c.axes[axis].action))?.[0] ?? ''
+	// The user's saved assignments for this kind of controller, if they fit its axes
+	const saved = settings.savedLayouts.filter(
+		(l) => l.kind === c.kind && Object.keys(l.axes).every((a) => axisIds.includes(a)),
+	)
+	const savedGroup = document.createElement('optgroup')
+	savedGroup.label = 'Saved'
+	savedGroup.append(...saved.map((l) => new Option(l.name, `saved:${l.id}`)))
+	select.replaceChildren(
+		new Option('Custom', ''),
+		...options.map(([id, l]) => new Option(l.label, id)),
+		...(saved.length ? [savedGroup] : []),
+	)
+	// A saved layout matches when every axis is as saved, tuning too; a built-in one on the actions alone
+	const same = (a: AxisMapping | undefined, b: AxisMapping | undefined) =>
+		JSON.stringify(a ?? { action: 'none' }) === JSON.stringify(b ?? { action: 'none' })
+	const savedMatch = saved.find((l) => axisIds.every((axis) => (l.axes[axis] ? same(l.axes[axis], c.axes[axis]) : c.axes[axis].action === 'none')))
+	select.value = savedMatch
+		? `saved:${savedMatch.id}`
+		: (options.find(([, l]) => axisIds.every((axis) => (l.actions[axis] ?? 'none') === c.axes[axis].action))?.[0] ?? '')
+	$('#delete-layout').hidden = !savedMatch
+	const name = $<HTMLInputElement>('#layout-name')
+	if (document.activeElement !== name) name.value = savedMatch?.name ?? ''
 }
 
 const percent = (v: number) => `${Math.round(v * 100)}%`
@@ -1000,6 +1019,19 @@ function setupControllerView(): void {
 	$<HTMLSelectElement>('#controller-camera').addEventListener('change', (e) => {
 		const c = selectedController()
 		if (c) void api.setControllerCamera(c.id, (e.target as HTMLSelectElement).value || null)
+	})
+	$<HTMLFormElement>('#save-layout').addEventListener('submit', (e) => {
+		e.preventDefault()
+		const c = selectedController()
+		const name = $<HTMLInputElement>('#layout-name')
+		if (!c || !name.value.trim()) return name.focus()
+		name.blur()
+		void api.saveLayout(c.id, name.value.trim())
+	})
+	$('#delete-layout').addEventListener('click', () => {
+		const value = $<HTMLSelectElement>('#layout').value
+		const layout = settings.savedLayouts.find((l) => `saved:${l.id}` === value)
+		if (layout && confirm(`Delete the saved layout "${layout.name}"?`)) void api.deleteLayout(value)
 	})
 	$<HTMLSelectElement>('#layout').addEventListener('change', (e) => {
 		const c = selectedController()

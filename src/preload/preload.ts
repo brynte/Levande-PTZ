@@ -25,6 +25,8 @@ const api = {
 		ipcRenderer.invoke('controller:assignAxis', id, axis, action),
 	tuneAxis: (id: string, axis: string, tuning: unknown) => ipcRenderer.invoke('controller:tuneAxis', id, axis, tuning),
 	applyLayout: (id: string, layoutId: string) => ipcRenderer.invoke('controller:layout', id, layoutId),
+	saveLayout: (id: string, name: string) => ipcRenderer.invoke('controller:saveLayout', id, name),
+	deleteLayout: (layoutId: string) => ipcRenderer.invoke('controller:deleteLayout', layoutId),
 	assignButton: (id: string, button: string, action: unknown) =>
 		ipcRenderer.invoke('controller:button', id, button, action),
 	forgetController: (id: string) => ipcRenderer.invoke('controller:forget', id),

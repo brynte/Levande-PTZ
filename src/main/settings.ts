@@ -105,6 +105,15 @@ export function sanitiseVideo(raw: Partial<VideoSettings> | undefined): VideoSet
 	}
 }
 
+/** A controller's stick assignments as the user saved them under a name */
+export interface SavedLayout {
+	id: string
+	name: string
+	kind: ControllerKind
+	/** Every axis's action and tuning, by axis id */
+	axes: Mapping
+}
+
 export interface Settings {
 	/** The WebSocket API, for Companion and other remote control */
 	api: ApiSettings
@@ -119,6 +128,8 @@ export interface Settings {
 	/** The camera the window is showing, and the one on-screen presets act on */
 	activeCameraId: string | undefined
 	controllers: ControllerSettings[]
+	/** Stick assignments saved by the user, with their tuning, for any controller of the same kind */
+	savedLayouts: SavedLayout[]
 	/**
 	 * Stick assignments from before controllers were set up one by one. The first DJI controller
 	 * to connect takes them over.
@@ -313,6 +324,19 @@ function sanitiseTally(raw: Partial<TallySettings> | undefined, cameraIds: Set<s
 	}
 }
 
+function sanitiseSavedLayouts(raw: unknown): SavedLayout[] {
+	if (!Array.isArray(raw)) return []
+	return raw
+		.filter((l): l is SavedLayout => !!l && typeof l === 'object' && Object.hasOwn(CONTROLLER_NAMES, l.kind))
+		.map((l) => ({
+			id: str(l.id, randomUUID()),
+			name: str(l.name, 'Saved layout').trim().slice(0, 60) || 'Saved layout',
+			kind: l.kind,
+			axes: sanitiseMapping(l.axes),
+		}))
+		.filter((l) => Object.keys(l.axes).length > 0)
+}
+
 export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown }): Settings {
 	const cameras = Array.isArray(raw.cameras) ? raw.cameras.map(sanitiseCamera) : []
 	const cameraIds = new Set(cameras.map((c) => c.id))
@@ -333,6 +357,7 @@ export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown })
 		cameras,
 		activeCameraId: raw.activeCameraId && cameraIds.has(raw.activeCameraId) ? raw.activeCameraId : cameras[0]?.id,
 		controllers,
+		savedLayouts: sanitiseSavedLayouts(raw.savedLayouts),
 		legacyDjiMapping: raw.legacyDjiMapping ? sanitiseMapping(raw.legacyDjiMapping) : migrateLegacyMapping(raw.mapping),
 	}
 }

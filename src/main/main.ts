@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
@@ -444,9 +445,33 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			}),
 	)
 	ipcMain.handle('controller:layout', (_event, id: string, layoutId: string) =>
-		editController(e, id, (c) => {
+		editController(e, id, (c, s) => {
+			const saved = layoutId.startsWith('saved:') && s.savedLayouts.find((l) => `saved:${l.id}` === layoutId)
+			if (saved) {
+				// Every axis as saved, tuning and all; an axis the saved layout doesn't have does nothing
+				const actions = Object.fromEntries(Object.entries(saved.axes).map(([axis, m]) => [axis, m.action]))
+				c.axes = layoutMapping(Object.keys(c.axes), actions, undefined, c.kind)
+				for (const axis of Object.keys(c.axes)) if (saved.axes[axis]) c.axes[axis] = { ...saved.axes[axis] }
+				return
+			}
 			const layout = LAYOUTS[c.kind][layoutId]
 			if (layout) c.axes = layoutMapping(Object.keys(c.axes), layout.actions, c.axes, c.kind)
+		}),
+	)
+	// Save a controller's assignments under a name; the same name for the same kind is replaced
+	ipcMain.handle('controller:saveLayout', (_event, id: string, name: string) =>
+		editController(e, id, (c, s) => {
+			const label = String(name ?? '').trim().slice(0, 60)
+			if (!label) return
+			const existing = s.savedLayouts.find((l) => l.kind === c.kind && l.name.toLowerCase() === label.toLowerCase())
+			const axes = structuredClone(c.axes)
+			if (existing) Object.assign(existing, { name: label, axes })
+			else s.savedLayouts.push({ id: randomUUID(), name: label, kind: c.kind, axes })
+		}),
+	)
+	ipcMain.handle('controller:deleteLayout', (_event, layoutId: string) =>
+		e.updateSettings((s) => {
+			s.savedLayouts = s.savedLayouts.filter((l) => `saved:${l.id}` !== layoutId)
 		}),
 	)
 	ipcMain.handle('controller:button', (_event, id: string, button: string, action: ButtonAction) =>

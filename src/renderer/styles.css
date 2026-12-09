@@ -717,3 +717,13 @@ code {
 .panel-picks .camera {
 	font-weight: 600;
 }
+
+/* Saving the stick assignments under a name */
+.layout-save {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+.layout-save input {
+	width: 14em;
+}
