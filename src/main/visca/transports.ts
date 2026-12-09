@@ -275,9 +275,18 @@ class UdpTransport extends ViscaTransport {
 		for (const message of new ViscaStreamSplitter().push(data)) this.handleMessage(message)
 	}
 
+	/** The last send failed, e.g. with no route while a cable was out; the next one that works says so */
+	#sendFailed = false
+
 	protected sendRaw(data: Buffer): void {
 		this.endpoint?.send(data, this.port, this.host, (e) => {
-			if (e) this.emit('status', false, e.message)
+			if (e) {
+				this.#sendFailed = true
+				this.emit('status', false, e.message)
+			} else if (this.#sendFailed) {
+				this.#sendFailed = false
+				this.emit('status', true)
+			}
 		})
 	}
 
