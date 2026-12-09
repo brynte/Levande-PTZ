@@ -34,6 +34,7 @@ export type ButtonAction =
 	| { type: 'home' }
 	| { type: 'onePushFocus' }
 	| { type: 'autoFocus'; enabled: boolean }
+	| { type: 'gain'; direction: 1 | -1 }
 	/** Moves the camera for as long as the button is held, easing up to full speed */
 	| { type: 'hold'; channel: MotionChannel; direction: 1 | -1 }
 
@@ -180,8 +181,25 @@ export const DEFAULT_SPACEMOUSE_BUTTONS: ButtonMapping = {
 	b15: { type: 'presetRecall', preset: 3 },
 }
 
+/**
+ * Buttons an RC Pro starts with: record and shutter switch cameras, the 5D button steps gain
+ * (up/down), focuses once (pressed in) and recalls presets 1 and 2 (left/right). The small button
+ * left of the sticks is Android's Back too, so it starts doing nothing.
+ */
+export const DEFAULT_DJI_BUTTONS: ButtonMapping = {
+	record: { type: 'nextCamera' },
+	shutter: { type: 'previousCamera' },
+	fiveUp: { type: 'gain', direction: 1 },
+	fiveDown: { type: 'gain', direction: -1 },
+	fivePress: { type: 'onePushFocus' },
+	fiveLeft: { type: 'presetRecall', preset: 0 },
+	fiveRight: { type: 'presetRecall', preset: 1 },
+	rightButton: { type: 'home' },
+	leftButton: { type: 'none' },
+}
+
 const DEFAULT_BUTTONS: Record<ControllerKind, ButtonMapping> = {
-	dji: {},
+	dji: DEFAULT_DJI_BUTTONS,
 	gamepad: DEFAULT_GAMEPAD_BUTTONS,
 	spacemouse: DEFAULT_SPACEMOUSE_BUTTONS,
 }

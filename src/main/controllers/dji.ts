@@ -7,11 +7,13 @@
  * answer the same DUML requests.
  *
  * Only the sticks and gimbal wheels are available this way: the controller reports its buttons to
- * the DJI app, not over this port.
+ * the DJI app, not over this port. An RC Pro's buttons come from Android instead, over adb
+ * (android-buttons.ts).
  */
 import { EventEmitter } from 'node:events'
 import { SerialPort } from 'serialport'
 import { getDeviceList, type Device, type InEndpoint, type Interface, type OutEndpoint } from 'usb'
+import { AndroidButtons, RC_PRO_BUTTONS } from './android-buttons.js'
 import { DumlParser, encodeFrame, type DumlFrame } from './duml.js'
 import type { ControlDescriptor, ControllerInfo, ControllerSource, ControllerSourceEvents } from './types.js'
 
@@ -21,6 +23,8 @@ interface DjiProduct {
 	name: string
 	transport: 'serial' | 'usb'
 	axes: ControlDescriptor[]
+	/** Buttons read from Android over adb, for a controller that runs it */
+	androidButtons?: ControlDescriptor[]
 	/** Where each axis sits in the channel reply: slot n's u16 LE starts at `offset + 3 n` */
 	layout: ChannelLayout
 }
@@ -70,6 +74,7 @@ export const DJI_PRODUCTS: DjiProduct[] = [
 		name: 'DJI RC Pro',
 		transport: 'usb',
 		axes: DJI_RC_PRO_AXES,
+		androidButtons: RC_PRO_BUTTONS,
 		layout: RC_PRO_LAYOUT,
 	},
 ]
@@ -267,6 +272,9 @@ interface Attached {
 	stale: boolean
 	/** For a USB controller, where it is plugged in, so the scan leaves it alone */
 	usbLocation?: string
+	axes: Record<string, number>
+	buttons: Record<string, boolean>
+	android?: AndroidButtons
 }
 
 const usbLocation = (device: Device) =>
@@ -377,7 +385,7 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 		const serial = (await usbSerialNumber(device)) ?? location
 		const id = `dji:${serial}`
 		if (!this.#stopped && !this.#attached.has(id) && (await this.#probe(link)) && !this.#stopped) {
-			this.#attach(link, product, id, location)
+			this.#attach(link, product, id, location, serial)
 			return
 		}
 		await link.close()
@@ -408,8 +416,9 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 		})
 	}
 
-	#attach(link: Link, product: DjiProduct, id: string, usbLocation?: string): void {
-		const info: ControllerInfo = { id, kind: 'dji', name: product.name, axes: product.axes, buttons: [] }
+	#attach(link: Link, product: DjiProduct, id: string, usbLocation?: string, usbSerial?: string): void {
+		const buttons = usbSerial ? (product.androidButtons ?? []) : []
+		const info: ControllerInfo = { id, kind: 'dji', name: product.name, axes: product.axes, buttons }
 		const attached: Attached = {
 			info,
 			product,
@@ -419,9 +428,22 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 			stale: false,
 			poll: setInterval(() => this.#pollOnce(attached), POLL_INTERVAL),
 			usbLocation,
+			axes: {},
+			buttons: Object.fromEntries(buttons.map((b) => [b.id, false])),
 		}
 		this.#attached.set(id, attached)
 		this.emit('connected', info)
+
+		if (usbSerial && buttons.length > 0) {
+			const android = new AndroidButtons(usbSerial)
+			attached.android = android
+			android.on('change', (state) => {
+				attached.buttons = state
+				// A press reaches the engine at once; the sticks' last reading rides along
+				if (!attached.stale) this.emit('input', id, { axes: attached.axes, buttons: { ...state } })
+			})
+			android.start()
+		}
 
 		link.listen(
 			(data) => {
@@ -432,7 +454,8 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 
 					attached.lastReply = Date.now()
 					attached.stale = false
-					this.emit('input', id, { axes, buttons: {} })
+					attached.axes = axes
+					this.emit('input', id, { axes, buttons: { ...attached.buttons } })
 				}
 			},
 			() => void this.#gone(id),
@@ -466,6 +489,7 @@ export class DjiSource extends EventEmitter<ControllerSourceEvents> implements C
 		if (!attached) return
 		this.#attached.delete(id)
 		clearInterval(attached.poll)
+		attached.android?.stop()
 		await attached.link.close()
 	}
 }

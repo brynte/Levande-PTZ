@@ -85,6 +85,11 @@ export function onePushFocus(address: number): Buffer {
 	return Buffer.from([header(address), 0x01, 0x04, 0x18, 0x01, TERMINATOR])
 }
 
+/** CAM_Gain Up / Down: one step of gain, where the exposure mode lets gain be set by hand */
+export function gain(address: number, direction: 1 | -1): Buffer {
+	return Buffer.from([header(address), 0x01, 0x04, 0x0c, direction > 0 ? 0x02 : 0x03, TERMINATOR])
+}
+
 export function home(address: number): Buffer {
 	return Buffer.from([header(address), 0x01, 0x06, 0x04, TERMINATOR])
 }

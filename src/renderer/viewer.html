@@ -44,6 +44,19 @@
 				font-size: 12px;
 				opacity: 0.6;
 			}
+			#camera {
+				position: fixed;
+				left: 12px;
+				top: 10px;
+				padding: 4px 14px;
+				border-radius: 8px;
+				background: rgba(0, 0, 0, 0.6);
+				color: #fff;
+				font-weight: 700;
+				font-size: clamp(20px, 7vh, 56px);
+				line-height: 1.2;
+				pointer-events: none;
+			}
 			#info.switch {
 				padding: 10px 12px;
 				right: 0;
@@ -56,6 +69,7 @@
 		<canvas id="picture"></canvas>
 		<video id="video" muted autoplay playsinline disablepictureinpicture hidden></video>
 		<div id="message">Connecting…</div>
+		<div id="camera" hidden></div>
 		<div id="info" hidden></div>
 		<script type="module" src="viewer.js"></script>
 	</body>

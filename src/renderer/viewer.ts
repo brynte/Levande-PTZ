@@ -46,6 +46,14 @@ function show(text: string | undefined): void {
 	message.hidden = !text
 }
 
+const cameraLabel = document.getElementById('camera') as HTMLDivElement
+
+/** The camera the controller is on, over the picture */
+function showLabel(text: string): void {
+	cameraLabel.textContent = text
+	cameraLabel.hidden = !text
+}
+
 function shown(): void {
 	lastFrameAt = performance.now()
 	show(undefined)
@@ -286,8 +294,9 @@ function connect(player: Player, format: 'h264' | 'mp4' | 'jpeg'): void {
 		}
 		current.onmessage = (event) => {
 			if (typeof event.data === 'string') {
-				const config = JSON.parse(event.data) as { codec?: string }
+				const config = JSON.parse(event.data) as { codec?: string; label?: string }
 				if (config.codec) player.codec(config.codec)
+				if (config.label !== undefined) showLabel(config.label)
 			} else player.data(event.data as ArrayBuffer)
 		}
 		current.onclose = () => {

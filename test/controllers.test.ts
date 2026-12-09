@@ -229,3 +229,35 @@ test('spacemouse: buttons by bit; other reports ignored', () => {
 	assert.equal(parseSpaceMouseReport(Buffer.from([0x17, 0x50]), state), false, 'battery level')
 	assert.equal(parseSpaceMouseReport(Buffer.from([1, 0]), state), false, 'too short')
 })
+
+test('RC Pro buttons: getevent lines from the DJI joystick, and nothing from other devices', async () => {
+	const { GeteventParser } = await import('../src/main/controllers/android-buttons.js')
+	const parser = new GeteventParser()
+	const feed = (lines: string[]) => lines.map((l) => parser.line(l))
+	feed([
+		'add device 1: /dev/input/event8\r',
+		'  name:     "DJI embedded joystick"\r',
+		'add device 2: /dev/input/event3\r',
+		'  name:     "cyttsp5_mt"\r',
+	])
+	assert.deepEqual(feed(['/dev/input/event8: EV_KEY       BTN_TL               DOWN\r']), [true])
+	assert.equal(parser.buttons.record, true)
+	assert.deepEqual(feed(['/dev/input/event8: EV_SYN       SYN_REPORT           00000000']), [false])
+	feed(['[ 4495.9] /dev/input/event8: EV_KEY       BTN_TL               UP'])
+	assert.equal(parser.buttons.record, false)
+
+	// The touch screen and other devices don't count
+	assert.deepEqual(feed(['/dev/input/event3: EV_KEY       BTN_TL               DOWN']), [false])
+
+	feed(['/dev/input/event8: EV_ABS       ABS_HAT0Y            ffffffff'])
+	assert.equal(parser.buttons.fiveUp, true)
+	feed(['/dev/input/event8: EV_ABS       ABS_HAT0Y            00000000'])
+	assert.equal(parser.buttons.fiveUp, false)
+	feed(['/dev/input/event8: EV_ABS       ABS_HAT0X            00000001'])
+	assert.equal(parser.buttons.fiveRight, true)
+	feed(['/dev/input/event8: EV_KEY       BTN_GAMEPAD          DOWN', '/dev/input/event8: EV_KEY       KEY_BACK             DOWN'])
+	assert.equal(parser.buttons.rightButton, true)
+	assert.equal(parser.buttons.leftButton, true)
+	// The wheels arrive over USB, not here
+	assert.deepEqual(feed(['/dev/input/event8: EV_ABS       ABS_Z                0000007d']), [false])
+})

@@ -184,3 +184,8 @@ test('a stop goes ahead of a speed change on another axis', async () => {
 	assert.ok(stop >= 0 && zoom >= 0, 'both sent')
 	assert.ok(stop < zoom, `stop before zoom (got ${received.join(' | ')})`)
 })
+
+test('VISCA gain up and down', () => {
+	assert.deepEqual([...cmd.gain(1, 1)], [0x81, 0x01, 0x04, 0x0c, 0x02, 0xff])
+	assert.deepEqual([...cmd.gain(1, -1)], [0x81, 0x01, 0x04, 0x0c, 0x03, 0xff])
+})

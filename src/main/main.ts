@@ -24,6 +24,7 @@ import { ApiServer } from './api.js'
 import { discover } from './onvif/discovery.js'
 import { Updater } from './updater.js'
 import { VideoService } from './video/service.js'
+import { viewerLabel } from './video/label.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 
@@ -328,11 +329,13 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	e.on('state', (state) => {
 		send('state', state)
 		tray?.update(e.settings, state)
+		videoService.setLabel(viewerLabel(e.settings, state.controllers))
 	})
 	e.on('action', (cameraId, action) => send('camera-action', { cameraId, action }))
 	e.on('settings', (settings) => {
 		send('settings', settings)
 		tray?.update(settings, e.state)
+		videoService.setLabel(viewerLabel(settings, e.state.controllers))
 		void videoService.apply(settings.video)
 	})
 }

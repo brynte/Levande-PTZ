@@ -12,7 +12,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { createHash, randomBytes } from 'node:crypto'
-import type { CameraCommand, CameraConfig, CameraLink, LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 
 const BASE_PATH = '/-wvhttp-01-/'
 const CONTROL = 'control.cgi'
@@ -94,6 +94,8 @@ export function commandRequest(command: CameraCommand): XcRequest | string {
 			return control(['focus', command.enabled ? 'auto' : 'manual'])
 		case 'onePushFocus':
 			return control(['c.1.focus.action', 'one_shot'])
+		case 'gain':
+			return GAIN_VISCA_ONLY
 	}
 }
 

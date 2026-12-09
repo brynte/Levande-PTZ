@@ -18,7 +18,7 @@
  * connecting and again with every idle check-in, in case the panel forgets it.
  */
 import { EventEmitter } from 'node:events'
-import type { CameraCommand, CameraConfig, CameraLink, LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 import { createTransport, type ViscaTransport } from '../visca/transports.js'
 import { speedDigits } from '../panasonic/aw.js'
 
@@ -71,6 +71,8 @@ export function commandMessage(address: number, command: CameraCommand): string 
 		case 'autoFocus':
 		case 'onePushFocus':
 			return { error: 'KXWell heads only focus by hand' }
+		case 'gain':
+			return { error: GAIN_VISCA_ONLY }
 	}
 }
 

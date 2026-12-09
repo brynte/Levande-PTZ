@@ -14,7 +14,7 @@
  * Most cameras need no login for these commands. Newer firmware can ask for HTTP Digest or Basic.
  */
 import { EventEmitter } from 'node:events'
-import type { CameraCommand, CameraConfig, CameraLink, LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
 
 /** Steps each side of the stop value, 50 */
@@ -74,6 +74,8 @@ export function commandRequest(command: CameraCommand): AwRequest | string {
 			return ptz(`#D1${command.enabled ? 1 : 0}`)
 		case 'onePushFocus':
 			return { cgi: 'aw_cam', cmd: 'OSE:69:1' }
+		case 'gain':
+			return GAIN_VISCA_ONLY
 	}
 }
 

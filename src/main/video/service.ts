@@ -51,6 +51,11 @@ export class VideoService extends EventEmitter<VideoEvents> {
 	#restart: ReturnType<typeof setTimeout> | undefined
 	#stopped = false
 
+	/** What browser viewers show over the picture, such as the camera a controller is on */
+	setLabel(label: string): void {
+		this.#server.setLabel(label)
+	}
+
 	constructor() {
 		super()
 		this.#server.on('status', () => this.#emit())

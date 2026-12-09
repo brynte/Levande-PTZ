@@ -19,7 +19,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
-import type { CameraCommand, CameraConfig, CameraLink, LinkEvents } from '../visca/camera.js'
+import { GAIN_VISCA_ONLY, type CameraCommand, type CameraConfig, type CameraLink, type LinkEvents } from '../visca/camera.js'
 
 /** A dome is channel 1. An NVR passes PTZ through on the channel the camera is plugged into. */
 export const CHANNEL = 1
@@ -116,6 +116,8 @@ export function commandRequest(command: CameraCommand): IsapiRequest | { focusSt
 		case 'onePushFocus':
 			// Sic: Hikvision's spelling
 			return put(ptz(CHANNEL, 'onepushfoucs/start'))
+		case 'gain':
+			return GAIN_VISCA_ONLY
 	}
 }
 
@@ -132,6 +134,8 @@ function describeCommand(command: CameraCommand): string {
 			return 'the focus mode'
 		case 'onePushFocus':
 			return 'one-push focus'
+		case 'gain':
+			return 'gain'
 	}
 }
 

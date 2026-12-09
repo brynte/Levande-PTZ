@@ -83,6 +83,8 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 	readonly #http: http.Server
 	readonly #ws = new WebSocketServer({ noServer: true, perMessageDeflate: false })
 	readonly #viewers = new Set<Viewer>()
+	/** Shown over the picture: the camera the controller holding the screen is pointed at */
+	#label = ''
 
 	constructor(private readonly files: ViewerFiles | undefined) {
 		super()
@@ -112,6 +114,14 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 			if (viewer.socket.bufferedAmount > MAX_JPEG_BUFFERED) continue
 			viewer.socket.send(image)
 		}
+	}
+
+	/** Tell every page what to show over the picture, and each page that joins later */
+	setLabel(label: string): void {
+		if (label === this.#label) return
+		this.#label = label
+		const message = JSON.stringify({ label })
+		for (const viewer of this.#viewers) viewer.socket.send(message)
 	}
 
 	get count(): number {
@@ -206,6 +216,7 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 			pending: undefined,
 		}
 		this.#viewers.add(viewer)
+		socket.send(JSON.stringify({ label: this.#label }))
 		this.emit('viewers', this.#viewers.size)
 		if (format === 'jpeg') this.emit('jpeg', true)
 		this.emit('keyframe')

@@ -194,12 +194,21 @@ export class Engine extends EventEmitter<EngineEvents> {
 		const known = settings.controllers.find((c) => c.id === info.id)
 		if (!known) {
 			this.updateSettings((s) => s.controllers.push(this.#newControllerSettings(info, s)))
-		} else if (known.name !== info.name || this.#missingAxes(known, info)) {
-			// Keep the remembered name current, and give any axes it has gained a (blank) mapping
+		} else if (known.name !== info.name || this.#missingAxes(known, info) || this.#missingButtons(known, info)) {
+			// Keep the remembered name current, give any axes it has gained a (blank) mapping, and
+			// any buttons it has gained what a new controller of its kind starts with
+			const axisIds = info.axes.map((a) => a.id)
+			const buttonDefaults = defaultButtons(
+				info.kind,
+				axisIds,
+				info.buttons.map((b) => b.id),
+				defaultLayout(info.kind, axisIds),
+			)
 			this.updateSettings((s) => {
 				const c = s.controllers.find((x) => x.id === info.id)!
 				c.name = info.name
 				for (const axis of info.axes) c.axes[axis.id] ??= defaultAxis('none', info.kind)
+				for (const button of info.buttons) c.buttons[button.id] ??= buttonDefaults[button.id] ?? { type: 'none' }
 			})
 		}
 		this.#emitState()
@@ -207,6 +216,10 @@ export class Engine extends EventEmitter<EngineEvents> {
 
 	#missingAxes(settings: ControllerSettings, info: ControllerInfo): boolean {
 		return info.axes.some((a) => !settings.axes[a.id])
+	}
+
+	#missingButtons(settings: ControllerSettings, info: ControllerInfo): boolean {
+		return info.buttons.some((b) => !settings.buttons[b.id])
 	}
 
 	#newControllerSettings(info: ControllerInfo, settings: Settings): ControllerSettings {

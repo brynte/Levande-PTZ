@@ -41,7 +41,11 @@ test('viewer: the page over HTTP on the RTSP port, frames from a key frame over 
 
 		const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`)
 		const messages: (string | Buffer)[] = []
-		socket.on('message', (data, binary) => messages.push(binary ? (data as Buffer) : data.toString()))
+		socket.on('message', (data, binary) => {
+			const text = binary ? undefined : data.toString()
+			// The camera label is tested on its own
+			if (!text?.startsWith('{"label"')) messages.push(text ?? (data as Buffer))
+		})
 		await new Promise((resolve) => socket.once('open', resolve))
 		await new Promise((resolve) => setTimeout(resolve, 50))
 		assert.equal(server.status.clients, 1)
@@ -153,7 +157,11 @@ test('viewer: an mp4 viewer gets the codec, an init segment, then a fragment per
 	try {
 		const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws?format=mp4`)
 		const messages: (string | Buffer)[] = []
-		socket.on('message', (data, binary) => messages.push(binary ? (data as Buffer) : data.toString()))
+		socket.on('message', (data, binary) => {
+			const text = binary ? undefined : data.toString()
+			// The camera label is tested on its own
+			if (!text?.startsWith('{"label"')) messages.push(text ?? (data as Buffer))
+		})
 		await new Promise((resolve) => socket.once('open', resolve))
 		await new Promise((resolve) => setTimeout(resolve, 50))
 
@@ -191,7 +199,7 @@ test('viewer: a JPEG viewer asks for JPEG frames and gets only those', async () 
 	try {
 		const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws?format=jpeg`)
 		const messages: Buffer[] = []
-		socket.on('message', (data) => messages.push(data as Buffer))
+		socket.on('message', (data, binary) => binary && messages.push(data as Buffer))
 		await new Promise((resolve) => socket.once('open', resolve))
 		await new Promise((resolve) => setTimeout(resolve, 50))
 		assert.equal(server.jpegWanted, true)
@@ -209,6 +217,28 @@ test('viewer: a JPEG viewer asks for JPEG frames and gets only those', async () 
 		await new Promise((resolve) => setTimeout(resolve, 100))
 		assert.equal(server.jpegWanted, false)
 		assert.equal(wanted.at(-1), false)
+	} finally {
+		await server.stop()
+	}
+})
+
+test('viewer: pages get the camera label on joining and when it changes', async () => {
+	const server = new RtspServer()
+	await server.start(0)
+	try {
+		server.setLabel('Cam 1')
+		const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws?format=jpeg`)
+		const labels: string[] = []
+		socket.on('message', (data, binary) => {
+			if (!binary) labels.push((JSON.parse(data.toString()) as { label: string }).label)
+		})
+		await new Promise((resolve) => socket.once('open', resolve))
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		server.setLabel('Cam 1')
+		server.setLabel('Cam 2')
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		assert.deepEqual(labels, ['Cam 1', 'Cam 2'])
+		socket.close()
 	} finally {
 		await server.stop()
 	}

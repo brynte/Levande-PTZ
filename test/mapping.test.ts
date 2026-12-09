@@ -188,3 +188,22 @@ test('a SpaceMouse tilts to pan and tilt, and its side buttons switch cameras', 
 	assert.equal(m.roll.curve, 3)
 	assert.equal(assignAction(m, 'x', 'pan', 'spacemouse').x.curve, 3)
 })
+
+test('an RC Pro starts with camera switching, gain, focus and presets on its buttons', async () => {
+	const { defaultButtons, defaultLayout } = await import('../src/main/mapping.js')
+	const { RC_PRO_BUTTONS } = await import('../src/main/controllers/android-buttons.js')
+	const { DJI_RC_PRO_AXES } = await import('../src/main/controllers/dji.js')
+	const axes = DJI_RC_PRO_AXES.map((a) => a.id)
+	const buttons = defaultButtons('dji', axes, RC_PRO_BUTTONS.map((b) => b.id), defaultLayout('dji', axes))
+	assert.deepEqual(buttons.record, { type: 'nextCamera' })
+	assert.deepEqual(buttons.shutter, { type: 'previousCamera' })
+	assert.deepEqual(buttons.fiveUp, { type: 'gain', direction: 1 })
+	assert.deepEqual(buttons.fivePress, { type: 'onePushFocus' })
+	// An RC-N1 has no buttons, so gets none
+	assert.deepEqual(defaultButtons('dji', axes, [], defaultLayout('dji', axes)), {})
+	// Gain survives the settings file
+	const settings = sanitiseSettings({
+		controllers: [{ id: 'dji:x', kind: 'dji', name: 'DJI RC Pro', axes: {}, buttons: { fiveDown: { type: 'gain', direction: -1 } } }],
+	} as never)
+	assert.deepEqual(settings.controllers[0].buttons.fiveDown, { type: 'gain', direction: -1 })
+})

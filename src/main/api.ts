@@ -261,6 +261,13 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 				engine.cameraAction({ type: 'autoFocus', enabled: r.enabled !== false }, this.#cameraOrActive(r.camera))
 				return undefined
 
+			case 'gain':
+				engine.cameraAction(
+					{ type: 'gain', direction: r.direction === -1 || r.direction === 'down' ? -1 : 1 },
+					this.#cameraOrActive(r.camera),
+				)
+				return undefined
+
 			case 'move': {
 				const camera = this.#cameraOrActive(r.camera)
 				const fraction: Partial<Motion> = {}

@@ -108,6 +108,11 @@ export class RtspServer extends EventEmitter<RtspEvents> {
 		if (this.#server) this.#refreshUrls()
 	}
 
+	/** What browser viewers show over the picture */
+	setLabel(label: string): void {
+		this.#viewer.setLabel(label)
+	}
+
 	#allowed(socket: net.Socket): boolean {
 		if (!this.#network) return true
 		const local = (socket.localAddress ?? '').replace(/^::ffff:/, '')

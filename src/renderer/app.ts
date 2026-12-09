@@ -740,6 +740,10 @@ function buttonActionOptions(): HTMLOptionElement[] {
 			option('Autofocus on', { type: 'autoFocus', enabled: true }),
 			option('Autofocus off (manual)', { type: 'autoFocus', enabled: false }),
 		]),
+		group('Exposure', [
+			option('Gain up', { type: 'gain', direction: 1 }),
+			option('Gain down', { type: 'gain', direction: -1 }),
+		]),
 	]
 }
 

@@ -107,6 +107,11 @@ export type CameraCommand =
 	| { type: 'home' }
 	| { type: 'autoFocus'; enabled: boolean }
 	| { type: 'onePushFocus' }
+	/** One step of gain up or down */
+	| { type: 'gain'; direction: 1 | -1 }
+
+/** What a camera that can't step its gain answers */
+export const GAIN_VISCA_ONLY = 'Gain up/down works on VISCA cameras only'
 
 export interface LinkEvents {
 	/** Connected means the link is up, not that a camera has answered on it */
