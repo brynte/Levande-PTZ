@@ -31,6 +31,8 @@ const api = {
 
 	saveApi: (config: unknown) => ipcRenderer.invoke('api:save', config),
 	saveVideo: (config: unknown) => ipcRenderer.invoke('video:save', config),
+	saveTally: (atemHost: string) => ipcRenderer.invoke('tally:save', atemHost),
+	setTallyInput: (cameraId: string, input: number | null) => ipcRenderer.invoke('tally:input', cameraId, input),
 
 	/** Fire-and-forget, many times a second */
 	sendGamepads: (pads: unknown) => ipcRenderer.send('gamepads', pads),
@@ -43,7 +45,8 @@ const api = {
 			| 'video-status'
 			| 'network-status'
 			| 'camera-action'
-			| 'visca-camera',
+			| 'visca-camera'
+			| 'tally-status',
 		listener: (payload: unknown) => void,
 	) => {
 		const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload)

@@ -35,6 +35,17 @@ export interface ApiSettings {
 
 export const DEFAULT_API: ApiSettings = { enabled: true, port: 8765, allowRemote: false }
 
+/** Tally from an ATEM switcher, sent on to the cameras */
+export interface TallySettings {
+	/** The switcher's address; '' for no tally */
+	atemHost: string
+	/**
+	 * Which ATEM input each camera is, by camera id. Kept apart from the camera's own settings, so
+	 * picking one doesn't reconnect the camera.
+	 */
+	inputs: Record<string, number>
+}
+
 /** Picture from a capture card, served over RTSP for a controller with a screen to watch */
 export interface VideoSettings {
 	enabled: boolean
@@ -88,6 +99,7 @@ export interface Settings {
 	/** The WebSocket API, for Companion and other remote control */
 	api: ApiSettings
 	video: VideoSettings
+	tally: TallySettings
 	cameras: CameraConfig[]
 	/** The camera the window is showing, and the one on-screen presets act on */
 	activeCameraId: string | undefined
@@ -260,6 +272,13 @@ function migrateLegacyMapping(m: unknown): Mapping | undefined {
 	return sanitiseMapping(out)
 }
 
+function sanitiseTally(raw: Partial<TallySettings> | undefined, cameraIds: Set<string>): TallySettings {
+	const inputs: Record<string, number> = {}
+	for (const [cameraId, input] of Object.entries(raw?.inputs ?? {}))
+		if (cameraIds.has(cameraId) && Number.isInteger(input) && input > 0 && input < 1000) inputs[cameraId] = input
+	return { atemHost: str(raw?.atemHost, '').trim(), inputs }
+}
+
 export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown }): Settings {
 	const cameras = Array.isArray(raw.cameras) ? raw.cameras.map(sanitiseCamera) : []
 	const cameraIds = new Set(cameras.map((c) => c.id))
@@ -275,6 +294,7 @@ export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown })
 			allowRemote: typeof api.allowRemote === 'boolean' ? api.allowRemote : DEFAULT_API.allowRemote,
 		},
 		video: sanitiseVideo(raw.video),
+		tally: sanitiseTally(raw.tally, cameraIds),
 		cameras,
 		activeCameraId: raw.activeCameraId && cameraIds.has(raw.activeCameraId) ? raw.activeCameraId : cameras[0]?.id,
 		controllers,

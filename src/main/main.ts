@@ -27,6 +27,9 @@ import { VideoService } from './video/service.js'
 import { viewerLabel } from './video/label.js'
 import { VISCA_CATALOGUE } from './visca/catalogue.js'
 import { readControls, sendControl, sendRaw } from './visca/panel.js'
+import { AtemTally } from './tally/atem.js'
+import { TallyDriver, tallyBytes, wantedTally } from './tally/driver.js'
+import { protocolOf, type TransportKind } from './visca/transports.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 
@@ -41,6 +44,10 @@ const execFileAsync = promisify(execFile)
 let engine: Engine | undefined
 let api: ApiServer | undefined
 let video: VideoService | undefined
+/** Tally from an ATEM switcher */
+const atem = new AtemTally()
+/** How often every camera's tally is sent again, in case a message was lost */
+const TALLY_REFRESH = 3000
 let window: BrowserWindow | undefined
 /** The VISCA window, with every VISCA function for one camera at a time */
 let viscaWindow: BrowserWindow | undefined
@@ -259,6 +266,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		version: app.getVersion(),
 		apiStatus: apiServer.status,
 		videoStatus: videoService.status,
+		tallyStatus: atem.status,
 		videoSizes: VIDEO_SIZES,
 		videoRates: VIDEO_RATES,
 		networkStatus: networkStatus(e.settings),
@@ -275,6 +283,31 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	}
 	setInterval(sendNetworks, 3000).unref()
 	e.on('settings', sendNetworks)
+
+	// Tally: the switcher's program on the cameras' lamps
+	const tally = new TallyDriver((cameraId, on) => e.cameraAction({ type: 'visca', bytes: tallyBytes(on) }, cameraId))
+	const applyTally = (all = false) =>
+		tally.update(
+			wantedTally(e.settings, atem.status, (kind) => protocolOf(kind as TransportKind) === 'visca'),
+			all,
+		)
+	atem.on('status', (status) => {
+		send('tally-status', status)
+		applyTally()
+	})
+	atem.setHost(e.settings.tally.atemHost)
+	setInterval(() => applyTally(true), TALLY_REFRESH)
+	ipcMain.handle('tally:save', (_event, atemHost: string) =>
+		e.updateSettings((s) => {
+			s.tally.atemHost = String(atemHost ?? '').trim()
+		}),
+	)
+	ipcMain.handle('tally:input', (_event, cameraId: string, input: number | null) =>
+		e.updateSettings((s) => {
+			if (input && Number.isInteger(input) && input > 0) s.tally.inputs[cameraId] = input
+			else delete s.tally.inputs[cameraId]
+		}),
+	)
 
 	ipcMain.handle('api:save', (_event, config: Partial<Settings['api']>) =>
 		e.updateSettings((s) => {
@@ -396,6 +429,8 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		tray?.update(settings, e.state)
 		videoService.setLabel(viewerLabel(settings, e.state.controllers))
 		void videoService.apply(settings.video)
+		atem.setHost(settings.tally.atemHost)
+		applyTally()
 	})
 }
 
@@ -467,6 +502,7 @@ app.on('before-quit', (event) => {
 	api?.removeAllListeners()
 	// However shutdown goes, don't let it keep the app from quitting
 	video?.removeAllListeners()
+	atem.stop()
 	const stopping = Promise.allSettled([api?.stop(), e.stop(), video?.stop()])
 	void Promise.race([stopping, new Promise((resolve) => setTimeout(resolve, 2000))]).finally(() => {
 		tray?.destroy()

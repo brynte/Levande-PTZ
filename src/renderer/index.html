@@ -153,6 +153,17 @@
 						</div>
 					</form>
 				</section>
+
+				<section class="panel" id="camera-tally-panel">
+					<h2>Tally</h2>
+					<div class="form-grid">
+						<label
+							>ATEM input
+							<select id="camera-atem-input"></select>
+						</label>
+					</div>
+					<p id="camera-tally-detail" class="muted"></p>
+				</section>
 			</div>
 
 			<!-- A controller -->
@@ -255,6 +266,23 @@
 						</div>
 					</form>
 					<p id="api-detail" class="muted"></p>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Tally from ATEM</h1>
+						<span id="tally-status" class="pill"></span>
+					</div>
+					<p class="muted">
+						Lights the tally lamp of the camera on program. Give each camera its ATEM input under the camera's Tally
+						settings. VISCA cameras only.
+					</p>
+					<form id="tally-form" class="form-grid">
+						<label>ATEM address <input name="atemHost" placeholder="e.g. 192.168.10.240, empty for off" /></label>
+						<div class="form-actions">
+							<button type="submit" class="button">Save</button>
+						</div>
+					</form>
 				</section>
 
 				<section class="panel">

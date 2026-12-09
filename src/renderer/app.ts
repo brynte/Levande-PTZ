@@ -7,6 +7,7 @@ import type { AxisMapping, ButtonAction, Layout, MotionChannel } from '../main/m
 import type { ControllerKind } from '../main/controllers/types.js'
 import type { ApiStatus } from '../main/api.js'
 import type { VideoStatus } from '../main/video/service.js'
+import type { AtemStatus } from '../main/tally/atem.js'
 import type { NetworkInfo, NetworkStatus } from '../main/network.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
 
@@ -40,6 +41,7 @@ interface InitData {
 	layouts: Record<ControllerKind, Record<string, Layout>>
 	version: string
 	apiStatus: ApiStatus
+	tallyStatus: AtemStatus
 	videoStatus: VideoStatus
 	networkStatus: NetworkStatus
 	videoSizes: { width: number; height: number }[]
@@ -58,6 +60,7 @@ let layouts: InitData['layouts']
 
 type Selection = { type: 'camera'; id: string } | { type: 'controller'; id: string } | { type: 'settings' } | undefined
 let apiStatus: ApiStatus
+let tallyStatus: AtemStatus
 let videoStatus: VideoStatus
 let networkStatus: NetworkStatus
 let videoSizes: InitData['videoSizes'] = []
@@ -138,6 +141,40 @@ function setPill(el: HTMLElement, tone: Tone, label: string): void {
 
 const cameraName = (id: string | undefined) => settings.cameras.find((c) => c.id === id)?.name
 
+/** Whether the camera's ATEM input is on program */
+function onAir(cameraId: string): boolean {
+	const input = settings.tally.inputs[cameraId]
+	return !!input && tallyStatus.connected && tallyStatus.tally.program.includes(input)
+}
+
+/** The camera's ATEM input picker, from the inputs the switcher lists */
+function renderCameraTally(camera: CameraConfig): void {
+	const select = $<HTMLSelectElement>('#camera-atem-input')
+	const current = settings.tally.inputs[camera.id] ?? 0
+	const inputs = [...tallyStatus.inputs]
+	if (current && !inputs.some((i) => i.id === current)) inputs.push({ id: current, name: '' })
+	if (!tallyStatus.connected && !inputs.length)
+		for (let id = 1; id <= 20; id++) inputs.push({ id, name: '' })
+	select.replaceChildren(
+		new Option('None', '0'),
+		...inputs.map((i) => new Option(i.name ? `${i.id}: ${i.name}` : `Input ${i.id}`, String(i.id))),
+	)
+	select.value = String(current)
+	const visca = protocolOf(camera.kind) === 'visca'
+	select.disabled = !visca
+	$('#camera-tally-detail').textContent = !visca
+		? 'Tally is sent to VISCA cameras only'
+		: !settings.tally.atemHost
+			? 'Give the ATEM address under Settings to use tally'
+			: !tallyStatus.connected
+				? `Not connected to the ATEM${tallyStatus.error ? `: ${tallyStatus.error}` : ''}`
+				: !current
+					? ''
+					: onAir(camera.id)
+						? 'On program now: tally lamp on'
+						: 'Not on program: tally lamp off'
+}
+
 // --- Sidebar -------------------------------------------------------------------
 
 function navButton(label: string, detail: string, active: boolean, dotId: string, onClick: () => void): HTMLLIElement {
@@ -193,15 +230,17 @@ function renderCameraNetwork(): void {
 function renderSidebar(): void {
 	const cameras = $('#camera-list')
 	cameras.replaceChildren(
-		...settings.cameras.map((camera) =>
-			navButton(
+		...settings.cameras.map((camera) => {
+			const item = navButton(
 				camera.name,
 				kinds[camera.kind]?.serial ? camera.serialPath || 'Serial' : cameraSubtitle(camera.id, camera.host),
 				selection?.type === 'camera' && selection.id === camera.id,
 				`camera:${camera.id}`,
 				() => select({ type: 'camera', id: camera.id }),
-			),
-		),
+			)
+			item.querySelector('button')!.classList.toggle('on-air', onAir(camera.id))
+			return item
+		}),
 	)
 
 	// Connected controllers first, then remembered ones
@@ -261,6 +300,7 @@ function renderCameraView(): void {
 	const drivers = settings.controllers.filter((c) => c.cameraId === camera.id && state.controllers[c.id])
 	$('#camera-drivers').textContent = drivers.length ? `Driven by ${drivers.map((c) => c.name).join(', ')}` : ''
 	$('#open-visca').hidden = protocolOf(camera.kind) !== 'visca'
+	renderCameraTally(camera)
 	renderCameraForm()
 	renderCameraMotion()
 }
@@ -897,8 +937,25 @@ function renderSettingsView(): void {
 		apiField('allowRemote').checked = settings.api.allowRemote
 	}
 	renderApiStatus()
+	renderTallySettings()
 	renderVideoForm()
 	renderVideoStatus()
+}
+
+const tallyForm = $<HTMLFormElement>('#tally-form')
+const tallyHostField = () => tallyForm.elements.namedItem('atemHost') as HTMLInputElement
+let tallyFormSource: string | undefined
+
+function renderTallySettings(): void {
+	if (settings.tally.atemHost !== tallyFormSource) {
+		tallyFormSource = settings.tally.atemHost
+		tallyHostField().value = settings.tally.atemHost
+	}
+	const s = tallyStatus
+	if (!settings.tally.atemHost) setPill($('#tally-status'), '', 'Off')
+	else if (s.connected) setPill($('#tally-status'), 'good', s.model ?? 'Connected')
+	else if (s.error) setPill($('#tally-status'), 'bad', s.error)
+	else setPill($('#tally-status'), 'warn', 'Connecting…')
 }
 
 function renderApiStatus(): void {
@@ -915,6 +972,15 @@ function renderApiStatus(): void {
 
 function setupSettingsView(): void {
 	$('#open-settings').addEventListener('click', () => select({ type: 'settings' }))
+	tallyForm.addEventListener('submit', (e) => {
+		e.preventDefault()
+		void api.saveTally(tallyHostField().value)
+	})
+	$<HTMLSelectElement>('#camera-atem-input').addEventListener('change', (e) => {
+		const camera = activeCamera()
+		const input = Number((e.target as HTMLSelectElement).value)
+		if (camera) void api.setTallyInput(camera.id, input || null)
+	})
 	apiForm.addEventListener('submit', (e) => {
 		e.preventDefault()
 		void api.saveApi({
@@ -1101,6 +1167,7 @@ async function main(): Promise<void> {
 	kinds = init.kinds
 	layouts = init.layouts
 	apiStatus = init.apiStatus
+	tallyStatus = init.tallyStatus
 	videoStatus = init.videoStatus
 	networkStatus = init.networkStatus
 	videoSizes = init.videoSizes
@@ -1116,6 +1183,14 @@ async function main(): Promise<void> {
 	renderPresets()
 	renderAll()
 	startGamepadPolling()
+
+	api.on('tally-status', (payload) => {
+		tallyStatus = payload as AtemStatus
+		renderSidebar()
+		if (selection?.type === 'settings') renderTallySettings()
+		const camera = activeCamera()
+		if (selection?.type === 'camera' && camera) renderCameraTally(camera)
+	})
 
 	api.on('api-status', (payload) => {
 		apiStatus = payload as ApiStatus

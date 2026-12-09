@@ -678,3 +678,13 @@ code {
 	font-size: 13px;
 	user-select: all;
 }
+
+/* The camera whose ATEM input is on program */
+.nav-list button.on-air {
+	box-shadow: inset 4px 0 0 var(--bad);
+}
+.nav-list button.on-air .sub::after {
+	content: ' · on air';
+	color: var(--bad);
+	font-weight: 600;
+}
