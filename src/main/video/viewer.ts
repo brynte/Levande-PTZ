@@ -40,6 +40,9 @@ export interface ViewerEvents {
 
 interface Viewer {
 	socket: WebSocket
+	/** Where it watches from, and what its page last said about playback: for /stats */
+	address: string
+	report: unknown
 	waitingForKeyframe: boolean
 	format: ViewerFormat
 	/** The codec it was last told (with its parameter sets for mp4): a new one goes out before the next key frame */
@@ -83,7 +86,9 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 				return
 			}
 			const format: ViewerFormat = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'h264'
-			this.#ws.handleUpgrade(request, socket, head, (ws) => this.#join(ws, format))
+			this.#ws.handleUpgrade(request, socket, head, (ws) =>
+				this.#join(ws, format, (request.socket.remoteAddress ?? '').replace(/^::ffff:/, '')),
+			)
 		})
 	}
 
@@ -165,9 +170,11 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 		this.emit('viewers', 0)
 	}
 
-	#join(socket: WebSocket, format: ViewerFormat): void {
+	#join(socket: WebSocket, format: ViewerFormat, address: string): void {
 		const viewer: Viewer = {
 			socket,
+			address,
+			report: undefined,
 			format,
 			waitingForKeyframe: true,
 			codec: undefined,
@@ -178,7 +185,15 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 		this.#viewers.add(viewer)
 		this.emit('viewers', this.#viewers.size)
 		this.emit('keyframe')
-		socket.on('message', () => undefined)
+		// The page reports how playback goes, once a second
+		socket.on('message', (data, binary) => {
+			if (binary) return
+			try {
+				viewer.report = JSON.parse(data.toString())
+			} catch {
+				// Not ours
+			}
+		})
 		socket.on('error', () => socket.terminate())
 		socket.on('close', () => {
 			this.#viewers.delete(viewer)
@@ -188,6 +203,13 @@ export class ViewerServer extends EventEmitter<ViewerEvents> {
 
 	async #serve(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
 		const path = new URL(request.url ?? '/', 'http://x').pathname
+		// How playback goes in each viewer, for finding out why one stutters or lags
+		if (path === '/stats' && request.method === 'GET') {
+			const viewers = [...this.#viewers].map((v) => ({ address: v.address, format: v.format, ...(v.report as object) }))
+			response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+			response.end(JSON.stringify(viewers, null, 1))
+			return
+		}
 		const file = path === '/' ? this.files?.html : path === '/viewer.js' ? this.files?.script : undefined
 		if (!file || (request.method !== 'GET' && request.method !== 'HEAD')) {
 			response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found')

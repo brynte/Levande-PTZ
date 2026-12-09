@@ -14,10 +14,20 @@ const info = document.querySelector<HTMLElement>('#info')!
 
 /** Frames queued in the decoder past which a late one is dropped, to stay live */
 const MAX_QUEUE = 2
-/** Media Source: behind the newest frame by more than this, catch up a little faster… */
-const LAG_SPEED_UP = 0.08
-/** …and by more than this, jump */
-const LAG_JUMP = 0.5
+/**
+ * Media Source: how far behind the newest frame to play, in seconds. Too close and every hiccup on
+ * the network stalls the picture (and a browser takes its time to start again); so it starts here,
+ * grows with each stall and shrinks again while playback runs clean.
+ */
+const TARGET_START = 0.1
+const TARGET_MIN = 0.06
+const TARGET_MAX = 0.6
+/** Each stall adds this much… */
+const TARGET_STEP = 0.04
+/** …and every this many seconds without one takes it off again */
+const TARGET_CALM = 8
+/** Further behind than target + this: jump rather than catch up */
+const JUMP_MARGIN = 0.5
 
 interface Player {
 	codec(codec: string): void
@@ -25,6 +35,8 @@ interface Player {
 	stop(): void
 	/** Picture size, and frames shown since last asked */
 	stats(): { width: number; height: number; frames: number }
+	/** How playback goes, sent back to PTZ Pilot (its /stats page) */
+	report(): Record<string, unknown>
 }
 
 let lastFrameAt = 0
@@ -105,6 +117,7 @@ function decoderPlayer(): Player {
 			frames = 0
 			return out
 		},
+		report: () => ({ mode: 'webcodecs', decodeQueue: decoder?.decodeQueueSize ?? 0 }),
 	}
 }
 
@@ -114,6 +127,18 @@ function mediaSourcePlayer(): Player {
 	let buffer: SourceBuffer | undefined
 	let queue: ArrayBuffer[] = []
 	let frames = 0
+	let countedFrames = 0
+	/** For the report: stalls waiting for data, and jumps to the newest frame */
+	let waits = 0
+	let jumps = 0
+	let target = TARGET_START
+	let lastWait = performance.now()
+	video.addEventListener('waiting', () => {
+		waits++
+		// Ran dry: keep more in hand from now on
+		if (video.readyState > 0) target = Math.min(TARGET_MAX, target + TARGET_STEP)
+		lastWait = performance.now()
+	})
 	video.hidden = false
 
 	const countFrames = () => {
@@ -129,8 +154,26 @@ function mediaSourcePlayer(): Player {
 		if (!buffer || buffer.updating || !video.buffered.length) return
 		const end = video.buffered.end(video.buffered.length - 1)
 		const lag = end - video.currentTime
-		if (lag > LAG_JUMP) video.currentTime = end - 0.02
-		video.playbackRate = lag > LAG_SPEED_UP ? 1.1 : 1
+		if (performance.now() - lastWait > TARGET_CALM * 1000) {
+			target = Math.max(TARGET_MIN, target - TARGET_STEP / 2)
+			lastWait = performance.now()
+		}
+		if (lag > target + JUMP_MARGIN) {
+			video.currentTime = end - target
+			jumps++
+		}
+		// Ease towards the target: a little faster when behind, a little slower when too close
+		const rate =
+			lag > target * 1.5
+				? 1.08
+				: lag > target * 1.15
+					? 1.03
+					: lag < target * 0.5
+						? 0.92
+						: lag < target * 0.85
+							? 0.97
+							: 1
+		if (video.playbackRate !== rate) video.playbackRate = rate
 		// Keep a few seconds behind, no more
 		const start = video.buffered.start(0)
 		if (video.currentTime - start > 10) buffer.remove(start, video.currentTime - 5)
@@ -157,6 +200,8 @@ function mediaSourcePlayer(): Player {
 			}
 			queue = []
 			buffer = undefined
+			// A new source starts the element's frame counts over
+			countedFrames = 0
 			source = new MediaSource()
 			const opening = source
 			video.src = URL.createObjectURL(opening)
@@ -180,6 +225,7 @@ function mediaSourcePlayer(): Player {
 			next()
 		},
 		stop() {
+			countedFrames = 0
 			source = undefined
 			buffer = undefined
 			queue = []
@@ -187,29 +233,85 @@ function mediaSourcePlayer(): Player {
 			video.load()
 		},
 		stats() {
+			// Without the per-frame callback (Firefox before 132), the decoder's count of shown frames
+			const quality = video.getVideoPlaybackQuality?.()
+			if (typeof video.requestVideoFrameCallback !== 'function' && quality) {
+				const total = quality.totalVideoFrames - quality.droppedVideoFrames
+				frames = total - countedFrames
+				countedFrames = total
+			}
 			const out = { width: video.videoWidth, height: video.videoHeight, frames }
 			frames = 0
 			return out
+		},
+		report() {
+			const ranges = video.buffered.length
+			const quality = video.getVideoPlaybackQuality?.()
+			return {
+				mode: 'mse',
+				lag: ranges ? +(video.buffered.end(ranges - 1) - video.currentTime).toFixed(3) : null,
+				ranges,
+				readyState: video.readyState,
+				paused: video.paused,
+				rate: video.playbackRate,
+				queued: queue.length,
+				shown: quality?.totalVideoFrames,
+				dropped: quality?.droppedVideoFrames,
+				waits,
+				jumps,
+				target: +target.toFixed(3),
+			}
 		},
 	}
 }
 
 function connect(player: Player, format: 'h264' | 'mp4'): void {
-	const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-	const socket = new WebSocket(`${protocol}//${location.host}/ws?format=${format}`)
-	socket.binaryType = 'arraybuffer'
-	socket.onopen = () => show('Waiting for the picture…')
-	socket.onmessage = (event) => {
-		if (typeof event.data === 'string') {
-			const config = JSON.parse(event.data) as { codec?: string }
-			if (config.codec) player.codec(config.codec)
-		} else player.data(event.data as ArrayBuffer)
+	let socket: WebSocket | undefined
+	let retry: ReturnType<typeof setTimeout> | undefined
+
+	const open = () => {
+		clearTimeout(retry)
+		if (socket || document.hidden) return
+		const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+		const current = new WebSocket(`${protocol}//${location.host}/ws?format=${format}`)
+		socket = current
+		current.binaryType = 'arraybuffer'
+		let reporting: ReturnType<typeof setInterval> | undefined
+		current.onopen = () => {
+			show('Waiting for the picture…')
+			reporting = setInterval(
+				() => current.send(JSON.stringify({ agent: navigator.userAgent, ...player.report() })),
+				1000,
+			)
+		}
+		current.onmessage = (event) => {
+			if (typeof event.data === 'string') {
+				const config = JSON.parse(event.data) as { codec?: string }
+				if (config.codec) player.codec(config.codec)
+			} else player.data(event.data as ArrayBuffer)
+		}
+		current.onclose = () => {
+			clearInterval(reporting)
+			player.stop()
+			if (socket !== current) return
+			socket = undefined
+			show('Lost the connection to PTZ Pilot. Trying again…')
+			retry = setTimeout(open, 1000)
+		}
 	}
-	socket.onclose = () => {
-		player.stop()
-		show('Lost the connection to PTZ Pilot. Trying again…')
-		setTimeout(() => connect(player, format), 1000)
-	}
+
+	// A tab in the background lets go of the stream, so it doesn't take the network and the decoder
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) {
+			open()
+			return
+		}
+		const current = socket
+		socket = undefined
+		clearTimeout(retry)
+		current?.close()
+	})
+	open()
 }
 
 function start(): void {
