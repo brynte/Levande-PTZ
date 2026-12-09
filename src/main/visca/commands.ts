@@ -90,6 +90,19 @@ export function gain(address: number, direction: 1 | -1): Buffer {
 	return Buffer.from([header(address), 0x01, 0x04, 0x0c, direction > 0 ? 0x02 : 0x03, TERMINATOR])
 }
 
+/** CAM_Iris Up / Down: one step, where the exposure mode leaves the iris to us */
+export function iris(address: number, direction: 1 | -1): Buffer {
+	return Buffer.from([header(address), 0x01, 0x04, 0x0b, direction > 0 ? 0x02 : 0x03, TERMINATOR])
+}
+
+/** CAM_AE: the exposure modes iris steps work in, and full auto */
+export const AE_FULL_AUTO = 0x00
+export const AE_MANUAL = 0x03
+export const AE_IRIS_PRIORITY = 0x0b
+export function aeMode(address: number, mode: number): Buffer {
+	return Buffer.from([header(address), 0x01, 0x04, 0x39, mode, TERMINATOR])
+}
+
 export function home(address: number): Buffer {
 	return Buffer.from([header(address), 0x01, 0x06, 0x04, TERMINATOR])
 }

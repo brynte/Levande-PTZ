@@ -21,6 +21,7 @@ import { EventEmitter } from 'node:events'
 import { digestHeader, parseChallenge } from '../canon/xc.js'
 import {
 	GAIN_VISCA_ONLY,
+	NO_IRIS,
 	VISCA_ONLY,
 	NO_TALLY,
 	type CameraCommand,
@@ -126,6 +127,9 @@ export function commandRequest(command: CameraCommand): IsapiRequest | { focusSt
 			return put(ptz(CHANNEL, 'onepushfoucs/start'))
 		case 'gain':
 			return GAIN_VISCA_ONLY
+		case 'iris':
+		case 'autoIris':
+			return NO_IRIS
 		case 'visca':
 			return VISCA_ONLY
 		case 'tally':
@@ -148,6 +152,9 @@ function describeCommand(command: CameraCommand): string {
 			return 'one-push focus'
 		case 'gain':
 			return 'gain'
+		case 'iris':
+		case 'autoIris':
+			return 'iris'
 		case 'visca':
 			return 'a VISCA command'
 		case 'tally':

@@ -14,6 +14,7 @@ import { EventEmitter } from 'node:events'
 import { createHash, randomBytes } from 'node:crypto'
 import {
 	GAIN_VISCA_ONLY,
+	NO_IRIS,
 	VISCA_ONLY,
 	type CameraCommand,
 	type CameraConfig,
@@ -103,6 +104,9 @@ export function commandRequest(command: CameraCommand): XcRequest | string {
 			return control(['c.1.focus.action', 'one_shot'])
 		case 'gain':
 			return GAIN_VISCA_ONLY
+		case 'iris':
+		case 'autoIris':
+			return NO_IRIS
 		case 'visca':
 			return VISCA_ONLY
 		case 'tally':

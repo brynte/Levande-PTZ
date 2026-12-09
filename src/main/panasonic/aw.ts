@@ -83,12 +83,35 @@ export function commandRequest(command: CameraCommand): AwRequest | string {
 			return { cgi: 'aw_cam', cmd: 'OSE:69:1' }
 		case 'gain':
 			return GAIN_VISCA_ONLY
+		case 'autoIris':
+			return ptz(`#D3${command.enabled ? 1 : 0}`)
+		case 'iris':
+			// Stepped by the link, which reads where the iris is first (PanasonicLink.#irisStep)
+			return ptz('#AXI')
 		case 'visca':
 			return VISCA_ONLY
 		case 'tally':
 			// Red tally
 			return { cgi: 'aw_cam', cmd: `TLR:${command.on ? 1 : 0}` }
 	}
+}
+
+/** The iris range #AXI takes, close to open */
+export const IRIS_CLOSED = 0x555
+export const IRIS_OPEN = 0xfff
+/** About 32 presses from closed to open */
+export const IRIS_STEP = 0x55
+
+/** The iris position in an #AXI or #GI reply, if there is one */
+export function irisPosition(reply: string): number | undefined {
+	const m = /^(?:axi|gi)([0-9a-f]{3})/i.exec(reply.trim())
+	return m ? parseInt(m[1]!, 16) : undefined
+}
+
+/** The #AXI request one step from `position` */
+export function irisStepRequest(position: number, direction: 1 | -1): AwRequest {
+	const next = Math.min(IRIS_OPEN, Math.max(IRIS_CLOSED, position + direction * IRIS_STEP))
+	return ptz(`#AXI${next.toString(16).toUpperCase().padStart(3, '0')}`)
 }
 
 /** Power state: cheap to answer, and says whether the camera is in standby */
@@ -142,7 +165,7 @@ type Axis = 'panTilt' | 'zoom' | 'focus'
  */
 export class PanasonicLink extends EventEmitter<LinkEvents> implements CameraLink {
 	readonly #config: CameraConfig
-	#inFlight: Promise<void> | undefined
+	#inFlight: Promise<unknown> | undefined
 	#closed = true
 	#connected = false
 	#lastRequestAt = 0
@@ -199,9 +222,26 @@ export class PanasonicLink extends EventEmitter<LinkEvents> implements CameraLin
 	}
 
 	command(command: CameraCommand): void {
+		if (command.type === 'iris') {
+			// Three requests in a row, with stick moves held off until they are done
+			const done = this.#irisStep(command.direction).finally(() => {
+				if (this.#inFlight === done) this.#inFlight = undefined
+			})
+			this.#inFlight = done
+			return
+		}
 		const request = commandRequest(command)
 		if (typeof request === 'string') this.emit('reply', { error: request })
 		else this.#send(request)
+	}
+
+	/** Where the iris is (also under auto iris), manual iris, then one step from there */
+	async #irisStep(direction: 1 | -1): Promise<void> {
+		if (this.#closed) return
+		const position = irisPosition((await this.#request(ptz('#AXI'))) ?? '')
+		if (position === undefined) return void this.emit('reply', { error: "The camera didn't say where its iris is" })
+		await this.#request(ptz('#D30'))
+		await this.#request(irisStepRequest(position, direction))
 	}
 
 	ping(): void {
@@ -222,7 +262,8 @@ export class PanasonicLink extends EventEmitter<LinkEvents> implements CameraLin
 		this.#inFlight = done
 	}
 
-	async #request(request: AwRequest): Promise<void> {
+	/** The reply's body, when there was one */
+	async #request(request: AwRequest): Promise<string | undefined> {
 		const { host, port } = this.#config
 		const path = requestPath(request)
 		const url = `http://${host}:${port || 80}${path}`
@@ -255,6 +296,7 @@ export class PanasonicLink extends EventEmitter<LinkEvents> implements CameraLin
 			} else {
 				const error = interpretReply(request, body)
 				this.emit('reply', error === 'routine' ? {} : { error })
+				return body
 			}
 		} catch (e) {
 			const error = e as Error & { cause?: Error }

@@ -98,6 +98,9 @@ export function answerVisca(message: Buffer, inquiry: boolean): ViscaAsk {
 	// Gain up/down: 01 04 0C 02/03
 	if (a === 0x01 && b === 0x04 && c === 0x0c && (d === 0x02 || d === 0x03) && body.length === 4)
 		return done({ command: { type: 'gain', direction: d === 0x02 ? 1 : -1 } })
+	// Iris up/down: 01 04 0B 02/03, so a Sony panel's iris reaches Panasonic cameras too
+	if (a === 0x01 && b === 0x04 && c === 0x0b && (d === 0x02 || d === 0x03) && body.length === 4)
+		return done({ command: { type: 'iris', direction: d === 0x02 ? 1 : -1 } })
 	// Tally from a panel: acknowledged, Levande PTZ's tally comes from the ATEM
 	if (a === 0x01 && b === 0x7e && c === 0x01 && d === 0x0a) return done()
 	void f

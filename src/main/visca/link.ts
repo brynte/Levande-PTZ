@@ -76,6 +76,11 @@ export class ViscaLink extends EventEmitter<LinkEvents> implements CameraLink {
 				return this.#transport.send(cmd.onePushFocus(a), 'command')
 			case 'gain':
 				return this.#transport.send(cmd.gain(a, command.direction), 'command')
+			case 'iris':
+				return void this.#irisStep(command.direction)
+			case 'autoIris':
+				// Off = iris priority: the iris is ours, shutter and gain stay automatic
+				return this.#transport.send(cmd.aeMode(a, command.enabled ? cmd.AE_FULL_AUTO : cmd.AE_IRIS_PRIORITY), 'command')
 			case 'visca':
 				return this.#transport.send(Buffer.from([cmd.header(a), ...checkViscaBytes(command.bytes), 0xff]), 'command')
 			case 'tally':
@@ -85,6 +90,22 @@ export class ViscaLink extends EventEmitter<LinkEvents> implements CameraLink {
 					'command',
 				)
 		}
+	}
+
+	/**
+	 * An iris step only works where the exposure mode leaves the iris to us (Manual or Iris
+	 * priority). In any other mode the camera is put in Iris priority first, so the press does
+	 * something and shutter and gain stay automatic.
+	 */
+	async #irisStep(direction: 1 | -1): Promise<void> {
+		const a = this.#config.address
+		const mode = await this.inquire([0x09, 0x04, 0x39]).then(
+			(reply) => reply[0],
+			() => undefined,
+		)
+		if (mode !== undefined && mode !== cmd.AE_MANUAL && mode !== cmd.AE_IRIS_PRIORITY)
+			this.#transport.send(cmd.aeMode(a, cmd.AE_IRIS_PRIORITY), 'command')
+		this.#transport.send(cmd.iris(a, direction), 'command')
 	}
 
 	ping(): void {

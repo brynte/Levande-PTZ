@@ -20,6 +20,7 @@
 import { EventEmitter } from 'node:events'
 import {
 	GAIN_VISCA_ONLY,
+	NO_IRIS,
 	VISCA_ONLY,
 	NO_TALLY,
 	type CameraCommand,
@@ -81,6 +82,9 @@ export function commandMessage(address: number, command: CameraCommand): string 
 			return { error: 'KXWell heads only focus by hand' }
 		case 'gain':
 			return { error: GAIN_VISCA_ONLY }
+		case 'iris':
+		case 'autoIris':
+			return { error: NO_IRIS }
 		case 'visca':
 			return { error: VISCA_ONLY }
 		case 'tally':

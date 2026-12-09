@@ -257,3 +257,15 @@ test('panasonic: an unreachable camera shows as disconnected', async () => {
 	assert.ok(camera.status.error)
 	await camera.close()
 })
+
+test('iris: position from the reply, one step from there within the range', async () => {
+	const { irisPosition, irisStepRequest, commandRequest } = await import('../src/main/panasonic/aw.js')
+	assert.equal(irisPosition('axi800'), 0x800)
+	assert.equal(irisPosition('giAAA1'), 0xaaa)
+	assert.equal(irisPosition('er1'), undefined)
+	assert.equal(irisStepRequest(0x800, 1).cmd, '#AXI855')
+	assert.equal(irisStepRequest(0x800, -1).cmd, '#AXI7AB')
+	assert.equal(irisStepRequest(0xff0, 1).cmd, '#AXIFFF')
+	assert.equal(irisStepRequest(0x560, -1).cmd, '#AXI555')
+	assert.deepEqual(commandRequest({ type: 'autoIris', enabled: false }), { cgi: 'aw_ptz', cmd: '#D30' })
+})

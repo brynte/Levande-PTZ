@@ -245,7 +245,10 @@ function sanitiseButtonAction(a: Partial<ButtonAction> | undefined, cameraIds: S
 		case 'autoFocus':
 			return { type: 'autoFocus', enabled: (a as { enabled?: unknown }).enabled !== false }
 		case 'gain':
-			return { type: 'gain', direction: (a as { direction?: unknown }).direction === -1 ? -1 : 1 }
+		case 'iris':
+			return { type: a.type, direction: (a as { direction?: unknown }).direction === -1 ? -1 : 1 }
+		case 'autoIris':
+			return { type: 'autoIris', enabled: (a as { enabled?: unknown }).enabled !== false }
 		case 'hold': {
 			const { channel, direction } = a as { channel?: unknown; direction?: unknown }
 			return MOTION_CHANNELS.includes(channel as MotionChannel)

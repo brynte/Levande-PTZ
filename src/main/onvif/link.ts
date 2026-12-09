@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events'
 import { parseChallenge, digestHeader } from '../canon/xc.js'
 import {
 	GAIN_VISCA_ONLY,
+	NO_IRIS,
 	VISCA_ONLY,
 	NO_TALLY,
 	type CameraCommand,
@@ -145,6 +146,9 @@ export class OnvifLink extends EventEmitter<LinkEvents> implements CameraLink {
 				)
 			case 'gain':
 				return void this.emit('reply', { error: GAIN_VISCA_ONLY })
+			case 'iris':
+			case 'autoIris':
+				return void this.emit('reply', { error: NO_IRIS })
 			case 'visca':
 				return void this.emit('reply', { error: VISCA_ONLY })
 			case 'tally':

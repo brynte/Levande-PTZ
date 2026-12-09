@@ -910,6 +910,10 @@ function buttonActionOptions(): HTMLOptionElement[] {
 		group('Exposure', [
 			option('Gain up', { type: 'gain', direction: 1 }),
 			option('Gain down', { type: 'gain', direction: -1 }),
+			option('Iris open', { type: 'iris', direction: 1 }),
+			option('Iris close', { type: 'iris', direction: -1 }),
+			option('Auto iris on', { type: 'autoIris', enabled: true }),
+			option('Auto iris off (manual)', { type: 'autoIris', enabled: false }),
 		]),
 	]
 }

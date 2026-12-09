@@ -35,6 +35,8 @@ export type ButtonAction =
 	| { type: 'onePushFocus' }
 	| { type: 'autoFocus'; enabled: boolean }
 	| { type: 'gain'; direction: 1 | -1 }
+	| { type: 'iris'; direction: 1 | -1 }
+	| { type: 'autoIris'; enabled: boolean }
 	/** Moves the camera for as long as the button is held, easing up to full speed */
 	| { type: 'hold'; channel: MotionChannel; direction: 1 | -1 }
 
