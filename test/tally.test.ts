@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import dgram from 'node:dgram'
 import { once } from 'node:events'
-import { AtemTally, HELLO, ackPacket, parsePacket, parseTallyBySource, type AtemStatus } from '../src/main/tally/atem.js'
-import { TallyDriver, tallyBytes, wantedTally } from '../src/main/tally/driver.js'
+import { AtemTally, HELLO, ackPacket, parsePacket, parseTallyBySource, setAuxPacket, type AtemStatus } from '../src/main/tally/atem.js'
+import { AuxFollower, TallyDriver, tallyBytes, wantedTally } from '../src/main/tally/driver.js'
 import { sanitiseSettings } from '../src/main/settings.js'
 
 /** A switcher's packet: flags, session, its packet id, then commands */
@@ -68,6 +68,7 @@ test('ATEM: connects, acknowledges, follows tally and input names, and notices s
 					['InPr', inputProperties(2, 'Cam 2')],
 					['InPr', inputProperties(1000, 'Bars')],
 					['TlSr', tallyBySource([[1, 1], [2, 2]])],
+					['AuxS', Buffer.from([0, 0, 0, 1])],
 				]),
 				from.port,
 				from.address,
@@ -89,6 +90,16 @@ test('ATEM: connects, acknowledges, follows tally and input names, and notices s
 		// Both the handshake and the state packet were acknowledged
 		const acks = received.filter((m) => m.length === 12 && m[0] >> 3 === 0x10)
 		assert.deepEqual(acks.map((m) => m.readUInt16BE(4)), [0, 1])
+		assert.deepEqual(s.aux, [1])
+
+		// Setting the aux: one CAuS in the switcher's session; none when it's already there
+		assert.equal(atem.setAux(0, 1), false)
+		assert.equal(atem.setAux(0, 2), true)
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		const set = received.map(parsePacket).filter((p) => p?.commands[0]?.name === 'CAuS')
+		assert.equal(set.length, 1)
+		assert.equal(set[0]!.session, 0x8001)
+		assert.deepEqual([...set[0]!.commands[0]!.data], [1, 0, 0, 2])
 
 		// Silence: tally is dropped and the status says so
 		await new Promise((resolve) => setTimeout(resolve, 3300))
@@ -98,6 +109,31 @@ test('ATEM: connects, acknowledges, follows tally and input names, and notices s
 		atem.stop()
 		switcher.close()
 	}
+})
+
+test('aux: follows the wanted source, retries until confirmed, then leaves the switcher be', () => {
+	assert.deepEqual([...setAuxPacket(0x8001, 3, 0, 2)], [0x08, 0x18, 0x80, 0x01, 0, 0, 0, 0, 0, 0, 0, 3, 0, 12, 0, 0, 0x43, 0x41, 0x75, 0x53, 1, 0, 0, 2])
+	const sent: [number, number][] = []
+	const aux = new AuxFollower((index, source) => sent.push([index, source]))
+	aux.update(1, 2, true, [1])
+	assert.deepEqual(sent, [[0, 2]])
+	aux.update(1, 2, true, [1]) // not yet there, but no retry asked
+	aux.update(1, 2, true, [1], true) // retry
+	assert.deepEqual(sent, [[0, 2], [0, 2]])
+	aux.update(1, 2, true, [2]) // confirmed
+	aux.update(1, 2, true, [5], true) // changed on the switcher: left alone
+	assert.equal(sent.length, 2)
+	aux.update(1, 3, true, [5]) // a new camera
+	assert.deepEqual(sent.at(-1), [0, 3])
+	// Off, no input or no switcher: nothing
+	sent.length = 0
+	aux.update(0, 4, true, [5])
+	aux.update(1, undefined, true, [5])
+	aux.update(1, 4, false, [])
+	assert.deepEqual(sent, [])
+	// Reconnecting sends again
+	aux.update(1, 4, true, [5])
+	assert.deepEqual(sent, [[0, 4]])
 })
 
 test('tally: the camera on program lit, the others dark, only on change', () => {

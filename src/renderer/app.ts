@@ -944,12 +944,19 @@ function renderSettingsView(): void {
 
 const tallyForm = $<HTMLFormElement>('#tally-form')
 const tallyHostField = () => tallyForm.elements.namedItem('atemHost') as HTMLInputElement
+const tallyAuxField = () => tallyForm.elements.namedItem('aux') as HTMLSelectElement
 let tallyFormSource: string | undefined
 
 function renderTallySettings(): void {
-	if (settings.tally.atemHost !== tallyFormSource) {
-		tallyFormSource = settings.tally.atemHost
+	const count = Math.max(tallyStatus.aux.length, settings.tally.aux, tallyStatus.connected ? 0 : 6)
+	const source = JSON.stringify([settings.tally.atemHost, settings.tally.aux, count])
+	if (source !== tallyFormSource) {
+		tallyFormSource = source
 		tallyHostField().value = settings.tally.atemHost
+		const options = [new Option('Nothing: leave the ATEM\'s outputs alone', '0')]
+		for (let i = 1; i <= count; i++) options.push(new Option(`Aux ${i}`, String(i)))
+		tallyAuxField().replaceChildren(...options)
+		tallyAuxField().value = String(settings.tally.aux)
 	}
 	const s = tallyStatus
 	if (!settings.tally.atemHost) setPill($('#tally-status'), '', 'Off')
@@ -974,7 +981,7 @@ function setupSettingsView(): void {
 	$('#open-settings').addEventListener('click', () => select({ type: 'settings' }))
 	tallyForm.addEventListener('submit', (e) => {
 		e.preventDefault()
-		void api.saveTally(tallyHostField().value)
+		void api.saveTally({ atemHost: tallyHostField().value, aux: Number(tallyAuxField().value) })
 	})
 	$<HTMLSelectElement>('#camera-atem-input').addEventListener('change', (e) => {
 		const camera = activeCamera()

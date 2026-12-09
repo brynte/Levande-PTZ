@@ -2,7 +2,8 @@
  * Just enough of a Blackmagic ATEM switcher's control protocol to follow its tally: UDP on port
  * 9910, a handshake, an acknowledgement for each packet the switcher wants acknowledged, and the
  * commands that say which source is on program and preview (TlSr), what the inputs are called
- * (InPr) and what the switcher is (_pin). Nothing is ever sent to change the switcher.
+ * (InPr), what each aux output shows (AuxS) and what the switcher is (_pin). The one change ever
+ * sent is an aux output's source (CAuS), when asked to with setAux.
  *
  * Each packet: a 12-byte header (5 bits of flags and 11 of length, session id, the packet id being
  * acknowledged, the sender's packet id at bytes 10-11), then commands: a u16 length, two bytes,
@@ -46,6 +47,8 @@ export interface AtemStatus {
 	/** The switcher's external inputs, for choosing which one a camera is */
 	inputs: AtemInput[]
 	tally: TallyState
+	/** The source each aux output shows, by aux index (0 = Aux 1) */
+	aux: number[]
 	error: string | undefined
 }
 
@@ -112,6 +115,27 @@ const nullTerminated = (data: Buffer, start: number, length: number) => {
 	return slice.toString('utf8', 0, end < 0 ? slice.length : end).trim()
 }
 
+/** Aux source: the aux index, a spare byte, then the source id */
+export function parseAuxSource(data: Buffer): { aux: number; source: number } | undefined {
+	if (data.length < 4) return undefined
+	return { aux: data[0], source: data.readUInt16BE(2) }
+}
+
+/** A packet asking the switcher to put `source` on aux output `aux` (0-based) */
+export function setAuxPacket(session: number, packetId: number, aux: number, source: number): Buffer {
+	const command = Buffer.alloc(12)
+	command.writeUInt16BE(12, 0)
+	command.write('CAuS', 4, 'latin1')
+	command[8] = 1 // mask: the source
+	command[9] = aux
+	command.writeUInt16BE(source, 10)
+	const header = Buffer.alloc(HEADER_LENGTH)
+	header.writeUInt16BE((FLAG_ACK_REQUEST << 11) | (HEADER_LENGTH + command.length), 0)
+	header.writeUInt16BE(session, 2)
+	header.writeUInt16BE(packetId, 10)
+	return Buffer.concat([header, command])
+}
+
 /** Input properties: the source id, then its long name (20 bytes) and short name (4) */
 export function parseInputProperties(data: Buffer): AtemInput | undefined {
 	if (data.length < 22) return undefined
@@ -125,12 +149,16 @@ export class AtemTally extends EventEmitter<AtemEvents> {
 	#watchdog: ReturnType<typeof setTimeout> | undefined
 	#retry: ReturnType<typeof setTimeout> | undefined
 	#inputs = new Map<number, string>()
+	/** The session the switcher gave, once past the handshake, and our own packet count in it */
+	#session: number | undefined
+	#sent = 0
 	#status: AtemStatus = {
 		host: '',
 		connected: false,
 		model: undefined,
 		inputs: [],
 		tally: { program: [], preview: [] },
+		aux: [],
 		error: undefined,
 	}
 
@@ -149,8 +177,26 @@ export class AtemTally extends EventEmitter<AtemEvents> {
 		this.#host = next
 		this.#close()
 		this.#inputs.clear()
-		this.#set({ host: next, connected: false, model: undefined, inputs: [], tally: { program: [], preview: [] }, error: undefined })
+		this.#set({
+			host: next,
+			connected: false,
+			model: undefined,
+			inputs: [],
+			tally: { program: [], preview: [] },
+			aux: [],
+			error: undefined,
+		})
 		if (next) this.#connect()
+	}
+
+	/** Put `source` on aux output `aux` (0-based), if connected and it isn't there already */
+	setAux(aux: number, source: number): boolean {
+		const socket = this.#socket
+		if (!socket || this.#session === undefined || !this.#status.connected) return false
+		if (this.#status.aux[aux] === source) return false
+		this.#sent = (this.#sent % 0x7fff) + 1
+		socket.send(setAuxPacket(this.#session, this.#sent, aux, source), this.port, this.#host)
+		return true
 	}
 
 	stop(): void {
@@ -168,6 +214,8 @@ export class AtemTally extends EventEmitter<AtemEvents> {
 		clearTimeout(this.#retry)
 		const socket = this.#socket
 		this.#socket = undefined
+		this.#session = undefined
+		this.#sent = 0
 		try {
 			socket?.close()
 		} catch {
@@ -202,7 +250,7 @@ export class AtemTally extends EventEmitter<AtemEvents> {
 
 	#lost(error: string): void {
 		this.#close()
-		this.#set({ connected: false, tally: { program: [], preview: [] }, error })
+		this.#set({ connected: false, tally: { program: [], preview: [] }, aux: [], error })
 		if (this.#host) this.#retry = setTimeout(() => this.#connect(), RETRY_DELAY)
 	}
 
@@ -214,12 +262,21 @@ export class AtemTally extends EventEmitter<AtemEvents> {
 			socket.send(ackPacket(packet.session, packet.packetId), this.port, this.#host)
 			return
 		}
+		this.#session = packet.session
 		if (packet.flags & FLAG_ACK_REQUEST) socket.send(ackPacket(packet.session, packet.packetId), this.port, this.#host)
 
 		const change: Partial<AtemStatus> = {}
 		for (const { name, data } of packet.commands) {
 			if (name === 'TlSr') change.tally = parseTallyBySource(data)
 			else if (name === '_pin') change.model = nullTerminated(data, 0, 44)
+			else if (name === 'AuxS') {
+				const aux = parseAuxSource(data)
+				if (aux) {
+					const sources = [...(change.aux ?? this.#status.aux)]
+					sources[aux.aux] = aux.source
+					change.aux = sources
+				}
+			}
 			else if (name === 'InPr') {
 				const input = parseInputProperties(data)
 				// External inputs only: black, bars, colours, media players and the like are 0 and 1000+

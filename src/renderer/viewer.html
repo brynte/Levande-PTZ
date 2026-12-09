@@ -67,12 +67,9 @@
 				line-height: 1.2;
 				pointer-events: none;
 			}
-			/* Tally: the camera on program (red) or preview (green), as the ATEM has it */
+			/* Tally: the camera shown is on program, as the ATEM has it */
 			#camera.program {
 				background: #d11a1a;
-			}
-			#camera.preview {
-				background: #138a36;
 			}
 			#camera.program::after {
 				content: ' · ON AIR';
@@ -86,9 +83,6 @@
 			}
 			#tally-frame.program {
 				border-color: #e01e1e;
-			}
-			#tally-frame.preview {
-				border-color: #1aa548;
 			}
 			#peaking {
 				position: fixed;

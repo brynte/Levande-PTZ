@@ -24,11 +24,11 @@ import { ApiServer } from './api.js'
 import { discover } from './onvif/discovery.js'
 import { Updater } from './updater.js'
 import { VideoService } from './video/service.js'
-import { viewerLabel, viewerTally } from './video/label.js'
+import { viewerCamera, viewerLabel, viewerTally } from './video/label.js'
 import { VISCA_CATALOGUE } from './visca/catalogue.js'
 import { readControls, sendControl, sendRaw } from './visca/panel.js'
 import { AtemTally } from './tally/atem.js'
-import { TallyDriver, tallyBytes, wantedTally } from './tally/driver.js'
+import { AuxFollower, TallyDriver, tallyBytes, wantedTally } from './tally/driver.js'
 import { protocolOf, type TransportKind } from './visca/transports.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
@@ -297,16 +297,28 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			viewerLabel(e.settings, e.state.controllers),
 			viewerTally(e.settings, e.state.controllers, atem.status),
 		)
+	// The aux output feeding the capture card follows the controller's camera
+	const aux = new AuxFollower((index, source) => atem.setAux(index, source))
+	const followAux = (retry = false) => {
+		const cameraId = viewerCamera(e.settings, e.state.controllers)
+		const source = cameraId ? e.settings.tally.inputs[cameraId] : undefined
+		aux.update(e.settings.tally.aux, source, atem.status.connected, atem.status.aux, retry)
+	}
 	atem.on('status', (status) => {
 		send('tally-status', status)
 		applyTally()
+		followAux()
 		showViewerLabel()
 	})
 	atem.setHost(e.settings.tally.atemHost)
-	setInterval(() => applyTally(true), TALLY_REFRESH)
-	ipcMain.handle('tally:save', (_event, atemHost: string) =>
+	setInterval(() => {
+		applyTally(true)
+		followAux(true)
+	}, TALLY_REFRESH)
+	ipcMain.handle('tally:save', (_event, config: { atemHost?: string; aux?: number }) =>
 		e.updateSettings((s) => {
-			s.tally.atemHost = String(atemHost ?? '').trim()
+			if (typeof config.atemHost === 'string') s.tally.atemHost = config.atemHost.trim()
+			if (Number.isInteger(config.aux) && config.aux! >= 0 && config.aux! <= 24) s.tally.aux = config.aux!
 		}),
 	)
 	ipcMain.handle('tally:input', (_event, cameraId: string, input: number | null) =>
@@ -429,6 +441,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		send('state', state)
 		tray?.update(e.settings, state)
 		showViewerLabel()
+		followAux()
 	})
 	e.on('action', (cameraId, action) => send('camera-action', { cameraId, action }))
 	e.on('settings', (settings) => {
@@ -438,6 +451,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		void videoService.apply(settings.video)
 		atem.setHost(settings.tally.atemHost)
 		applyTally()
+		followAux()
 	})
 }
 

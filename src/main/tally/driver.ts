@@ -46,3 +46,31 @@ export class TallyDriver {
 		}
 	}
 }
+
+/**
+ * Keeps an ATEM aux output on one source: sent when the wanted source changes or the switcher
+ * connects again, and resent until the switcher reports it. Once it has, a change made on the
+ * switcher itself is left alone until the wanted source changes.
+ */
+export class AuxFollower {
+	#wanted = ''
+	#confirmed = false
+
+	constructor(private readonly set: (aux: number, source: number) => void) {}
+
+	/** `aux` 1-based, 0 for none; `source` undefined for none; `current` the switcher's aux sources */
+	update(aux: number, source: number | undefined, connected: boolean, current: number[], retry = false): void {
+		if (!aux || !source || !connected) {
+			this.#wanted = ''
+			return
+		}
+		const wanted = `${aux}:${source}`
+		const there = current[aux - 1] === source
+		if (wanted !== this.#wanted) {
+			this.#wanted = wanted
+			this.#confirmed = there
+			if (!there) this.set(aux - 1, source)
+		} else if (there) this.#confirmed = true
+		else if (retry && !this.#confirmed) this.set(aux - 1, source)
+	}
+}

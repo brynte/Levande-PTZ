@@ -2,8 +2,8 @@ import type { ControllerState } from '../engine.js'
 import type { Settings } from '../settings.js'
 import type { AtemStatus } from '../tally/atem.js'
 
-/** The tally of the camera the viewer page shows: on program, on preview, or neither */
-export type ViewerTally = 'program' | 'preview' | ''
+/** The tally of the camera the viewer page shows: on program or not */
+export type ViewerTally = 'program' | ''
 
 /**
  * What the viewer page shows over the picture: the camera each connected DJI controller is
@@ -29,17 +29,19 @@ function djiCameras(settings: Settings, controllers: Record<string, ControllerSt
 	return dji.map(({ info }) => settings.controllers.find((c) => c.id === info.id)?.cameraId)
 }
 
-/** Program if any of those cameras' ATEM input is on program, else preview if one is on preview */
+/** The camera the picture is about: the first DJI controller's, else the window's */
+export function viewerCamera(settings: Settings, controllers: Record<string, ControllerState>): string | undefined {
+	return djiCameras(settings, controllers).find((id) => id !== undefined)
+}
+
+/** Program if the picture's camera has its ATEM input on program (preview isn't shown) */
 export function viewerTally(
 	settings: Settings,
 	controllers: Record<string, ControllerState>,
 	atem: Pick<AtemStatus, 'connected' | 'tally'>,
 ): ViewerTally {
 	if (!atem.connected) return ''
-	const inputs = djiCameras(settings, controllers)
-		.map((id) => (id ? settings.tally.inputs[id] : undefined))
-		.filter((input): input is number => !!input)
-	if (inputs.some((i) => atem.tally.program.includes(i))) return 'program'
-	if (inputs.some((i) => atem.tally.preview.includes(i))) return 'preview'
-	return ''
+	const cameraId = viewerCamera(settings, controllers)
+	const input = cameraId ? settings.tally.inputs[cameraId] : undefined
+	return input && atem.tally.program.includes(input) ? 'program' : ''
 }

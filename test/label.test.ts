@@ -30,7 +30,7 @@ test('viewer label: the camera each DJI controller is on', () => {
 	const both = { 'dji:1': state('dji:1', 'dji'), pad: state('pad', 'gamepad') }
 	const atem = (program: number[], preview: number[], connected = true) => ({ connected, tally: { program, preview } })
 	assert.equal(viewerTally(settings, both, atem([2], [1])), 'program')
-	assert.equal(viewerTally(settings, both, atem([1], [2])), 'preview')
+	assert.equal(viewerTally(settings, both, atem([1], [2])), '')
 	assert.equal(viewerTally(settings, both, atem([1], [3])), '')
 	assert.equal(viewerTally(settings, both, atem([2], [], false)), '')
 })

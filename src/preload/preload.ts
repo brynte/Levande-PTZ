@@ -31,7 +31,7 @@ const api = {
 
 	saveApi: (config: unknown) => ipcRenderer.invoke('api:save', config),
 	saveVideo: (config: unknown) => ipcRenderer.invoke('video:save', config),
-	saveTally: (atemHost: string) => ipcRenderer.invoke('tally:save', atemHost),
+	saveTally: (config: { atemHost?: string; aux?: number }) => ipcRenderer.invoke('tally:save', config),
 	setTallyInput: (cameraId: string, input: number | null) => ipcRenderer.invoke('tally:input', cameraId, input),
 
 	/** Fire-and-forget, many times a second */
