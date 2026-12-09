@@ -41,12 +41,12 @@ const STICK_AXES: ControlDescriptor[] = [
 	{ id: 'rightY', label: 'Right stick ↕' },
 ]
 
-export const DJI_AXES: ControlDescriptor[] = [...STICK_AXES, { id: 'wheel', label: 'Wheel' }]
+export const DJI_AXES: ControlDescriptor[] = [...STICK_AXES, { id: 'leftWheel', label: 'Left wheel' }]
 
-/** The left wheel keeps the id `wheel`, so the RC-N1's layouts work unchanged */
+/** The left wheel has the RC-N1's one wheel's id, so the layouts work on both */
 export const DJI_RC_PRO_AXES: ControlDescriptor[] = [
 	...STICK_AXES,
-	{ id: 'wheel', label: 'Left wheel' },
+	{ id: 'leftWheel', label: 'Left wheel' },
 	{ id: 'rightWheel', label: 'Right wheel' },
 ]
 
@@ -54,7 +54,7 @@ export const DJI_RC_PRO_AXES: ControlDescriptor[] = [
  * Status byte, then 3-byte slots holding a u16 LE one byte in. Centre 1024, travel ±660. Slot
  * order and directions confirmed on an RC-N1: up and right read high.
  */
-export const RC_N1_LAYOUT: ChannelLayout = { offset: 2, slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, wheel: 4 } }
+export const RC_N1_LAYOUT: ChannelLayout = { offset: 2, slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, leftWheel: 4 } }
 
 /**
  * Status byte, then six 3-byte slots, each a u16 LE followed by its channel number (1-6): 19
@@ -63,7 +63,7 @@ export const RC_N1_LAYOUT: ChannelLayout = { offset: 2, slots: { rightX: 0, righ
  */
 export const RC_PRO_LAYOUT: ChannelLayout = {
 	offset: 1,
-	slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, wheel: 4, rightWheel: 5 },
+	slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, leftWheel: 4, rightWheel: 5 },
 }
 
 export const DJI_PRODUCTS: DjiProduct[] = [

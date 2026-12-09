@@ -92,7 +92,7 @@ test('dji: channel reply decodes to axes', () => {
 	const axes = parseChannels(payload)!
 	assert.equal(axes.rightX, 1)
 	assert.equal(axes.leftY, -1)
-	assert.equal(axes.wheel, 0)
+	assert.equal(axes.leftWheel, 0)
 })
 
 test('dji: RC Pro channel reply decodes to axes', () => {
@@ -103,7 +103,7 @@ test('dji: RC Pro channel reply decodes to axes', () => {
 		rightY: 0,
 		leftY: 0,
 		leftX: 0,
-		wheel: 0,
+		leftWheel: 0,
 		rightWheel: 0,
 	})
 	const moved = Buffer.from('00' + '000401' + '000402' + 'e30203' + '940704' + '6c0105' + '000406', 'hex')
@@ -111,7 +111,7 @@ test('dji: RC Pro channel reply decodes to axes', () => {
 	assert.equal(axes.rightX, 0)
 	assert.equal(axes.leftY, (0x2e3 - 1024) / 660)
 	assert.equal(axes.leftX, 1)
-	assert.equal(axes.wheel, -1)
+	assert.equal(axes.leftWheel, -1)
 	assert.equal(axes.rightWheel, 0)
 	assert.equal(parseChannels(rest.subarray(0, 17), RC_PRO_LAYOUT), undefined, 'cut short')
 })

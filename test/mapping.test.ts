@@ -19,7 +19,7 @@ import {
 import { sanitiseMapping, sanitiseSettings } from '../src/main/settings.js'
 import { PROFILES } from '../src/main/visca/camera.js'
 
-const DJI_AXES = ['leftX', 'leftY', 'rightX', 'rightY', 'wheel']
+const DJI_AXES = ['leftX', 'leftY', 'rightX', 'rightY', 'leftWheel']
 const GAMEPAD_AXES = ['leftX', 'leftY', 'rightX', 'rightY', 'triggers']
 const djiDefault = () => layoutMapping(DJI_AXES, LAYOUTS.dji.right.actions)
 
@@ -57,12 +57,12 @@ test('assigning a movement moves it off the axis that had it', () => {
 
 test('layouts keep tuning for axes whose job is unchanged', () => {
 	const tuned = djiDefault()
-	tuned.wheel = { ...tuned.wheel, deadzone: 0.2 }
+	tuned.leftWheel = { ...tuned.leftWheel, deadzone: 0.2 }
 	const m = layoutMapping(DJI_AXES, LAYOUTS.dji.left.actions, tuned)
 	assert.equal(m.leftX.action, 'pan')
 	assert.equal(m.rightY.action, 'zoom')
 	assert.equal(m.rightX.action, 'none', 'axes a layout leaves out do nothing')
-	assert.equal(m.wheel.deadzone, 0.2, 'wheel still focuses, so it keeps its deadzone')
+	assert.equal(m.leftWheel.deadzone, 0.2, 'wheel still focuses, so it keeps its deadzone')
 })
 
 test('a movement given to two axes is kept on the first only', () => {
@@ -93,7 +93,7 @@ test('old single-DJI settings migrate, both historic shapes', () => {
 	assert.equal(first.legacyDjiMapping?.leftX.action, 'pan')
 	assert.equal(first.legacyDjiMapping?.leftX.invert, true)
 	assert.equal(first.legacyDjiMapping?.leftX.maxSpeed, 0.5)
-	assert.equal(first.legacyDjiMapping?.wheel.action, 'focus')
+	assert.equal(first.legacyDjiMapping?.leftWheel.action, 'focus')
 
 	// The second: keyed by axis, with actions
 	const second = sanitiseSettings({ mapping: djiDefault() } as never)
@@ -171,7 +171,7 @@ test('a controller is only offered layouts it has the sticks for', () => {
 	assert.deepEqual(ids(['leftX', 'leftY']), ['oneStick'])
 	assert.equal(defaultLayout('gamepad', GAMEPAD_AXES), LAYOUTS.gamepad.leftTriggers)
 	assert.equal(defaultLayout('gamepad', ['leftX', 'leftY']), LAYOUTS.gamepad.oneStick)
-	assert.equal(layoutsFor('dji', ['leftX', 'leftY', 'rightX', 'rightY', 'wheel']).length, 4)
+	assert.equal(layoutsFor('dji', ['leftX', 'leftY', 'rightX', 'rightY', 'leftWheel']).length, 4)
 })
 
 test('a SpaceMouse tilts to pan and tilt, and its side buttons switch cameras', () => {
@@ -242,4 +242,11 @@ test('update check: yy.m.N versions compare number by number', async () => {
 	assert.equal(newer('26.12.1', '1.1.0'), true)
 	assert.equal(newer('26.12.1', '26.12.1'), false)
 	assert.equal(notesHtml('Ett\n\n<b>Två</b>\n'), '<ul><li>Ett</li><li>&lt;b&gt;Två&lt;/b&gt;</li></ul>')
+})
+
+test('the DJI left wheel, once called wheel, keeps its job and tuning under its new name', () => {
+	const m = sanitiseMapping({ wheel: { action: 'zoom', curve: 2.5 }, rightWheel: { action: 'focus' } })
+	assert.equal(m.leftWheel!.action, 'zoom')
+	assert.equal(m.leftWheel!.curve, 2.5)
+	assert.equal(m.wheel, undefined)
 })

@@ -83,20 +83,20 @@ export interface Layout {
 export const LAYOUTS: Record<ControllerKind, Record<string, Layout>> = {
 	dji: {
 		right: {
-			label: 'Right stick pan/tilt, left stick zoom, wheel focus',
-			actions: { rightX: 'pan', rightY: 'tilt', leftY: 'zoom', wheel: 'focus' },
+			label: 'Right stick pan/tilt, left stick zoom, left wheel focus',
+			actions: { rightX: 'pan', rightY: 'tilt', leftY: 'zoom', leftWheel: 'focus' },
 		},
 		left: {
-			label: 'Left stick pan/tilt, right stick zoom, wheel focus',
-			actions: { leftX: 'pan', leftY: 'tilt', rightY: 'zoom', wheel: 'focus' },
+			label: 'Left stick pan/tilt, right stick zoom, left wheel focus',
+			actions: { leftX: 'pan', leftY: 'tilt', rightY: 'zoom', leftWheel: 'focus' },
 		},
 		split: {
-			label: 'Left stick pan, right stick tilt/zoom, wheel focus',
-			actions: { leftX: 'pan', rightY: 'tilt', rightX: 'zoom', wheel: 'focus' },
+			label: 'Left stick pan, right stick tilt/zoom, left wheel focus',
+			actions: { leftX: 'pan', rightY: 'tilt', rightX: 'zoom', leftWheel: 'focus' },
 		},
 		wheelZoom: {
-			label: 'Right stick pan/tilt, wheel zoom, left stick focus',
-			actions: { rightX: 'pan', rightY: 'tilt', wheel: 'zoom', leftY: 'focus' },
+			label: 'Right stick pan/tilt, left wheel zoom, left stick focus',
+			actions: { rightX: 'pan', rightY: 'tilt', leftWheel: 'zoom', leftY: 'focus' },
 		},
 	},
 	gamepad: {

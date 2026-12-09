@@ -138,7 +138,9 @@ export interface Settings {
 }
 
 const TRANSPORTS = Object.keys(KINDS) as TransportKind[]
-const DJI_AXIS_IDS = ['leftX', 'leftY', 'rightX', 'rightY', 'wheel']
+const DJI_AXIS_IDS = ['leftX', 'leftY', 'rightX', 'rightY', 'leftWheel']
+/** Axes renamed since: the DJI left wheel was `wheel` */
+const RENAMED_AXES: Record<string, string> = { wheel: 'leftWheel' }
 
 export function newCamera(partial: Partial<CameraConfig> = {}): CameraConfig {
 	const kind = partial.kind ?? 'sony-udp'
@@ -213,7 +215,13 @@ function sanitiseAxisMapping(m: Partial<AxisMapping> | undefined): AxisMapping {
 
 /** Sanitise each axis, and keep each camera movement on one axis only (the first that has it) */
 export function sanitiseMapping(m: unknown): Mapping {
-	const input = m && typeof m === 'object' ? (m as Record<string, Partial<AxisMapping>>) : {}
+	const raw = m && typeof m === 'object' ? (m as Record<string, Partial<AxisMapping>>) : {}
+	const input = Object.fromEntries(
+		Object.entries(raw).map(([axis, value]) => [
+			RENAMED_AXES[axis] && !(RENAMED_AXES[axis]! in raw) ? RENAMED_AXES[axis]! : axis,
+			value,
+		]),
+	)
 	const out: Mapping = {}
 	const taken = new Set<MotionChannel>()
 	for (const [axis, value] of Object.entries(input)) {
@@ -296,7 +304,8 @@ function migrateLegacyMapping(m: unknown): Mapping | undefined {
 	const out: Record<string, Partial<AxisMapping>> = {}
 	for (const channel of MOTION_CHANNELS) {
 		const { source, ...tuning } = (record[channel] ?? {}) as { source?: string } & Partial<AxisMapping>
-		if (source && DJI_AXIS_IDS.includes(source) && !out[source]) out[source] = { ...tuning, action: channel }
+		const axis = source && (RENAMED_AXES[source] ?? source)
+		if (axis && DJI_AXIS_IDS.includes(axis) && !out[axis]) out[axis] = { ...tuning, action: channel }
 	}
 	return sanitiseMapping(out)
 }
