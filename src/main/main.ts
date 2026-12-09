@@ -298,13 +298,13 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	// The camera name and its tally over the picture sent to the controller
 	const showViewerLabel = () =>
 		videoService.setLabel(
-			viewerLabel(e.settings, e.state.controllers),
-			viewerTally(e.settings, e.state.controllers, atem.status),
+			viewerLabel(e.settings, e.state.controllers, panelServer?.picked),
+			viewerTally(e.settings, e.state.controllers, atem.status, panelServer?.picked),
 		)
 	// The aux output feeding the capture card follows the controller's camera
 	const aux = new AuxFollower((index, source) => atem.setAux(index, source))
 	const followAux = (retry = false) => {
-		const cameraId = viewerCamera(e.settings, e.state.controllers)
+		const cameraId = viewerCamera(e.settings, e.state.controllers, panelServer?.picked)
 		const source = cameraId ? e.settings.tally.inputs[cameraId] : undefined
 		aux.update(e.settings.tally.aux, source, atem.status.connected, atem.status.aux, retry)
 	}
@@ -319,8 +319,9 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		applyTally(true)
 		followAux(true)
 	}, TALLY_REFRESH)
-	ipcMain.handle('tally:save', (_event, config: { atemHost?: string; aux?: number }) =>
+	ipcMain.handle('tally:save', (_event, config: { atemHost?: string; aux?: number; follow?: string }) =>
 		e.updateSettings((s) => {
+			if (typeof config.follow === 'string') s.tally.follow = config.follow
 			if (typeof config.atemHost === 'string') s.tally.atemHost = config.atemHost.trim()
 			if (Number.isInteger(config.aux) && config.aux! >= 0 && config.aux! <= 24) s.tally.aux = config.aux!
 		}),
@@ -345,6 +346,11 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	})
 	panelServer = panels
 	panels.on('status', (status) => send('panel-status', status))
+	// A panel switched cameras: the picture may follow it
+	panels.on('picked', () => {
+		showViewerLabel()
+		followAux()
+	})
 	panels.apply(e.settings.panels)
 	ipcMain.handle('panels:address', (_event, cameraId: string, address: string) =>
 		e.updateSettings((s) => {

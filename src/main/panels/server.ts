@@ -51,8 +51,20 @@ export interface PanelHost {
 	isVisca(cameraId: string): boolean
 }
 
+/** A hardware controller seen, and the camera it last drove: most likely the one picked on it */
+export interface PanelPick {
+	/** The controller's own IP address */
+	address: string
+	protocol: 'aw' | 'xc' | 'visca'
+	cameraId: string
+	/** When it last moved or commanded that camera, ms since 1970 */
+	at: number
+}
+
 export interface PanelStatus {
 	http: { listening: boolean; error: string | undefined }
+	/** Every controller seen, by its address, with the camera it last drove */
+	picks: PanelPick[]
 	/** By camera id: the address, and a problem with it if there is one */
 	cameras: Record<string, { address: string; error: string | undefined; controllers: string[] }>
 	/** The latest requests from controllers, newest last */
@@ -61,6 +73,8 @@ export interface PanelStatus {
 
 interface PanelEvents {
 	status: [PanelStatus]
+	/** A controller drove another camera than before: it has probably been switched to it */
+	picked: [PanelPick]
 }
 
 interface CameraPanel {
@@ -90,6 +104,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 	#httpError: string | undefined
 	readonly #cameras = new Map<string, CameraPanel>()
 	readonly #log: string[] = []
+	readonly #picks = new Map<string, PanelPick>()
 	#emitTimer: ReturnType<typeof setTimeout> | undefined
 
 	constructor(
@@ -105,6 +120,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 			cameras[id] = { address: c.address, error: c.error, controllers: [...c.controllers] }
 		return {
 			http: { listening: !!this.#http?.listening, error: this.#httpError },
+			picks: [...this.#picks.values()].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true })),
 			cameras,
 			log: [...this.#log],
 		}
@@ -218,9 +234,31 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 		}, 200)
 	}
 
-	#act(cameraId: string, protocol: string, answer: Pick<PanelAnswer, 'motion' | 'command'>): void {
+	#act(
+		cameraId: string,
+		from: string,
+		protocol: PanelPick['protocol'],
+		answer: Pick<PanelAnswer, 'motion' | 'command'>,
+	): void {
 		if (answer.motion) this.host.setExternalMotion(`panel:${cameraId}:${protocol}`, cameraId, answer.motion)
 		if (answer.command) this.host.cameraAction(answer.command, cameraId)
+		// A move (not a stop) or a command means the controller is working this camera
+		const moving = answer.motion && Object.values(answer.motion).some((v) => v !== 0)
+		if (moving || answer.command) this.#pick(from, protocol, cameraId)
+	}
+
+	/** Remember the camera a controller drove; tell when it is another than before */
+	#pick(from: string, protocol: PanelPick['protocol'], cameraId: string): void {
+		const before = this.#picks.get(from)
+		const pick = { address: from, protocol, cameraId, at: Date.now() }
+		this.#picks.set(from, pick)
+		if (before?.cameraId !== cameraId) this.emit('picked', pick)
+		this.#changed()
+	}
+
+	/** The camera each controller last drove, by the controller's address */
+	get picked(): Record<string, string> {
+		return Object.fromEntries([...this.#picks].map(([address, p]) => [address, p.cameraId]))
 	}
 
 	// --- HTTP: Panasonic and Canon --------------------------------------------------
@@ -242,7 +280,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 			const cmd = url.searchParams.get('cmd') ?? ''
 			answer = answerAw(path === '/cgi-bin/aw_ptz' ? 'aw_ptz' : 'aw_cam', cmd, camera.aw)
 			this.#record(camera, from, `${cmd} → ${answer.reply}`)
-			this.#act(cameraId, 'aw', answer)
+			this.#act(cameraId, from, 'aw', answer)
 			for (const text of answer.notify ?? []) this.#notify(camera, text)
 		} else if (path === '/cgi-bin/event') {
 			const port = Number(url.searchParams.get('my_port'))
@@ -262,7 +300,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 		} else if (path.startsWith('/-wvhttp-01-/')) {
 			answer = answerXc(path.slice('/-wvhttp-01-/'.length), url.searchParams, camera.xc)
 			this.#record(camera, from, `${path.slice(13)}${url.search} → ${answer.status ?? 200} ${answer.reply.trim()}`)
-			this.#act(cameraId, 'xc', answer)
+			this.#act(cameraId, from, 'xc', answer)
 		} else {
 			this.#record(camera, from, `${request.url} → 404`)
 			answer = { reply: 'Not found', status: 404 }
@@ -306,7 +344,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 			this.#record(camera, from.address, `${hex(parsed.payload)} → ${answer.map(hex).join(', ')}`)
 
 		if ('replies' in ask) {
-			this.#act(cameraId, 'visca', ask)
+			this.#act(cameraId, from.address, 'visca', ask)
 			log(ask.replies)
 			for (const r of ask.replies) reply(TYPE_REPLY, r)
 			return
@@ -320,6 +358,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 		if (!inquiry) {
 			// Straight on to the VISCA camera; its own acknowledgement isn't waited for
 			this.host.cameraAction({ type: 'visca', bytes: ask.forward }, cameraId)
+			this.#pick(from.address, 'visca', cameraId)
 			log([ACK, COMPLETION])
 			reply(TYPE_REPLY, ACK)
 			reply(TYPE_REPLY, COMPLETION)

@@ -8,7 +8,7 @@ import type { ControllerKind } from '../main/controllers/types.js'
 import type { ApiStatus } from '../main/api.js'
 import type { VideoStatus } from '../main/video/service.js'
 import type { AtemStatus } from '../main/tally/atem.js'
-import type { PanelStatus } from '../main/panels/server.js'
+import type { PanelPick, PanelStatus } from '../main/panels/server.js'
 import type { NetworkInfo, NetworkStatus } from '../main/network.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
 
@@ -152,6 +152,55 @@ function onAir(cameraId: string): boolean {
 	return !!input && tallyStatus.connected && tallyStatus.tally.program.includes(input)
 }
 
+const PANEL_NAMES: Record<PanelPick['protocol'], string> = { aw: 'Panasonic', xc: 'Canon', visca: 'Sony VISCA' }
+
+/** "2 min ago" and the like */
+function ago(at: number): string {
+	const s = Math.max(0, Math.round((Date.now() - at) / 1000))
+	if (s < 60) return 'just now'
+	if (s < 3600) return `${Math.round(s / 60)} min ago`
+	return `${Math.round(s / 3600)} h ago`
+}
+
+/** Settings: every hardware panel seen, and its camera */
+function renderPanelPicks(): void {
+	const list = $('#panel-picks')
+	const picks = panelStatus?.picks ?? []
+	if (!picks.length) {
+		const li = document.createElement('li')
+		li.className = 'muted'
+		li.textContent = 'No panel has moved a camera yet'
+		list.replaceChildren(li)
+		return
+	}
+	list.replaceChildren(
+		...picks.map((p) => {
+			const li = document.createElement('li')
+			const camera = document.createElement('span')
+			camera.className = 'camera'
+			camera.textContent = cameraName(p.cameraId) ?? 'a removed camera'
+			li.append(`${PANEL_NAMES[p.protocol]} panel ${p.address} is on `, camera, ` · ${ago(p.at)}`)
+			return li
+		}),
+	)
+}
+
+/** Settings: whose camera the picture follows */
+function renderFollow(): void {
+	const select = $<HTMLSelectElement>('#tally-follow')
+	if (document.activeElement === select) return
+	const options = [new Option('The DJI controller', '')]
+	const seen = new Set<string>()
+	for (const p of panelStatus?.picks ?? []) {
+		seen.add(`panel:${p.address}`)
+		options.push(new Option(`${PANEL_NAMES[p.protocol]} panel ${p.address} (now ${cameraName(p.cameraId) ?? '?'})`, `panel:${p.address}`))
+	}
+	if (settings.tally.follow && !seen.has(settings.tally.follow))
+		options.push(new Option(`Panel ${settings.tally.follow.slice(6)} (not seen since start)`, settings.tally.follow))
+	select.replaceChildren(...options)
+	select.value = settings.tally.follow
+}
+
 /** The camera's panel address picker, and what controllers sent to it */
 function renderCameraPanels(camera: CameraConfig): void {
 	const select = $<HTMLSelectElement>('#camera-panel-address')
@@ -178,10 +227,11 @@ function renderCameraPanels(camera: CameraConfig): void {
 		return
 	}
 	const problems = [status?.error, panelStatus?.http.error].filter(Boolean)
+	const onIt = (panelStatus?.picks ?? []).filter((p) => p.cameraId === camera.id).map((p) => p.address)
 	detail.textContent = problems.length
 		? problems.join('. ')
 		: status?.controllers.length
-			? `Controlled from ${status.controllers.join(', ')}`
+			? `Controlled from ${status.controllers.join(', ')}${onIt.length ? `. Picked on ${onIt.join(', ')}` : ''}`
 			: `Waiting for a controller: enter ${current} as this camera's address in it`
 	const lines = (panelStatus?.log ?? []).filter((line) => line.includes(`→ ${current}:`)).slice(-40)
 	log.hidden = !lines.length
@@ -981,6 +1031,8 @@ function renderSettingsView(): void {
 	}
 	renderApiStatus()
 	renderTallySettings()
+	renderFollow()
+	renderPanelPicks()
 	renderVideoForm()
 	renderVideoStatus()
 }
@@ -1022,6 +1074,11 @@ function renderApiStatus(): void {
 
 function setupSettingsView(): void {
 	$('#open-settings').addEventListener('click', () => select({ type: 'settings' }))
+	$<HTMLSelectElement>('#tally-follow').addEventListener('change', (e) => {
+		const select = e.target as HTMLSelectElement
+		select.blur()
+		void api.saveTally({ follow: select.value })
+	})
 	tallyForm.addEventListener('submit', (e) => {
 		e.preventDefault()
 		void api.saveTally({ atemHost: tallyHostField().value, aux: Number(tallyAuxField().value) })
@@ -1250,6 +1307,10 @@ async function main(): Promise<void> {
 
 	api.on('panel-status', (payload) => {
 		panelStatus = payload as PanelStatus
+		if (selection?.type === 'settings') {
+			renderFollow()
+			renderPanelPicks()
+		}
 		const camera = activeCamera()
 		if (selection?.type === 'camera' && camera) renderCameraPanels(camera)
 	})

@@ -49,6 +49,11 @@ export interface TallySettings {
 	 * controller is on; 0 to leave the switcher's outputs alone
 	 */
 	aux: number
+	/**
+	 * Whose camera the picture to the controller (aux output, name and tally over it) follows: ''
+	 * for the DJI controller's, or `panel:<address>` for the camera a hardware panel last drove
+	 */
+	follow: string
 }
 
 /** Picture from a capture card, served over RTSP for a controller with a screen to watch */
@@ -299,7 +304,13 @@ function sanitiseTally(raw: Partial<TallySettings> | undefined, cameraIds: Set<s
 	const inputs: Record<string, number> = {}
 	for (const [cameraId, input] of Object.entries(raw?.inputs ?? {}))
 		if (cameraIds.has(cameraId) && Number.isInteger(input) && input > 0 && input < 1000) inputs[cameraId] = input
-	return { atemHost: str(raw?.atemHost, '').trim(), inputs, aux: Math.round(num(raw?.aux, 0, 0, 24)) }
+	const follow = str(raw?.follow, '')
+	return {
+		atemHost: str(raw?.atemHost, '').trim(),
+		inputs,
+		aux: Math.round(num(raw?.aux, 0, 0, 24)),
+		follow: /^panel:\d{1,3}(\.\d{1,3}){3}$/.test(follow) ? follow : '',
+	}
 }
 
 export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown }): Settings {

@@ -301,14 +301,29 @@
 							>Capture card fed from
 							<select name="aux"></select>
 						</label>
+						<label
+							>Picture follows
+							<select name="follow" id="tally-follow"></select>
+						</label>
 						<p class="muted">
 							That ATEM aux output is switched to the camera the DJI controller is on, so the picture on the controller
-							follows the camera it moves.
+							follows the camera it moves. Or to the camera a hardware panel last moved, when it follows the panel.
 						</p>
 						<div class="form-actions">
 							<button type="submit" class="button">Save</button>
 						</div>
 					</form>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Control panels</h1>
+					</div>
+					<p class="muted">
+						Hardware controllers driving cameras through their panel addresses (set under each camera), and the camera
+						each one last moved: most likely the one picked on it. Known once it moves a camera or recalls a preset.
+					</p>
+					<ul id="panel-picks" class="panel-picks"></ul>
 				</section>
 
 				<section class="panel">

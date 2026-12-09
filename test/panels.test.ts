@@ -130,6 +130,8 @@ test('panel server: HTTP and VISCA over IP reach the camera behind the address',
 	}
 	const ports = { http: await freePort(), visca: await freePort() }
 	const server = new PanelServer(host, ports)
+	const picked: string[] = []
+	server.on('picked', (p) => picked.push(`${p.address} ${p.protocol} ${p.cameraId}`))
 	server.apply({ cam1: '127.0.0.1' })
 	await new Promise((resolve) => setTimeout(resolve, 100))
 
@@ -173,6 +175,11 @@ test('panel server: HTTP and VISCA over IP reach the camera behind the address',
 			[2, [0x90, 0x50, 0x02, 0xff]],
 		])
 		assert.ok(server.status.log.some((l) => l.includes('#PTS7550 → pTS7550')))
+
+		// The camera each controller last drove: told once per change of camera
+		assert.deepEqual(picked, ['127.0.0.1 aw cam1'])
+		assert.deepEqual(server.picked, { '127.0.0.1': 'cam1' })
+		assert.equal(server.status.picks[0]!.protocol, 'visca')
 	} finally {
 		udp.close()
 		listener.close()

@@ -701,3 +701,19 @@ code {
 	line-height: 1.5;
 	white-space: pre-wrap;
 }
+
+.panel-picks {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.panel-picks li {
+	padding: 6px 0;
+	border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.panel-picks li:first-child {
+	border-top: 0;
+}
+.panel-picks .camera {
+	font-weight: 600;
+}

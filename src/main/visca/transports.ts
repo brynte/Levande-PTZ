@@ -196,13 +196,22 @@ class SharedSonySocket {
 		this.#socket = this.#bind(SONY_LOCAL_PORT)
 	}
 
-	#bind(port: number): dgram.Socket {
-		// Shared with the panel server, which opens 52381 on panel addresses (see panels/server.ts)
-		const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true })
+	/**
+	 * `shared` lets the socket share the port with PTZ Pilot's own panel sockets, which open 52381 on
+	 * single addresses (see panels/server.ts). Tried only when the port is taken, so another program
+	 * holding it still gets the warning rather than half the replies.
+	 */
+	#bind(port: number, shared = false): dgram.Socket {
+		const socket = dgram.createSocket({ type: 'udp4', reuseAddr: shared })
 		socket.on('message', (data, rinfo) => {
 			for (const handlers of this.#routes.get(rinfo.address) ?? []) handlers.onMessage(data)
 		})
 		socket.on('error', (e: NodeJS.ErrnoException) => {
+			if (!this.#ready && e.code === 'EADDRINUSE' && port !== 0 && !shared) {
+				socket.close()
+				this.#socket = this.#bind(port, true)
+				return
+			}
 			if (!this.#ready && e.code === 'EADDRINUSE' && port !== 0) {
 				socket.close()
 				this.#warning = `Port ${SONY_LOCAL_PORT} is in use by another program, so camera replies can't be received`
