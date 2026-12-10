@@ -39,6 +39,10 @@ export type ButtonAction =
 	| { type: 'autoIris'; enabled: boolean }
 	/** Moves the camera for as long as the button is held, easing up to full speed */
 	| { type: 'hold'; channel: MotionChannel; direction: 1 | -1 }
+	/** Recall a scene: a preset on each of several cameras at once */
+	| { type: 'scene'; sceneId: string }
+	/** Lock or unlock the camera the controller drives */
+	| { type: 'toggleLock' }
 
 /** Keyed by button id */
 export type ButtonMapping = Record<string, ButtonAction>

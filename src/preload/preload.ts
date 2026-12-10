@@ -17,7 +17,9 @@ const CALLS = [
 	'scene:recall',
 	'preset:images',
 	'snapshot:get',
+	'picture:save',
 	'discover:all',
+	'profile:list',
 	'profile:save',
 	'profile:load',
 	'profile:remove',
@@ -87,6 +89,7 @@ const api = {
 			| 'tally-status'
 			| 'panel-status'
 			| 'notice'
+			| 'preset-image'
 			| 'onair',
 		listener: (payload: unknown) => void,
 	) => {

@@ -26,6 +26,20 @@ export function wantedTally(
 	return wanted
 }
 
+/** Cameras on program: any camera with an ATEM input, whether or not it has a tally lamp */
+export function onAirCameras(
+	settings: Pick<Settings, 'tally' | 'cameras'>,
+	status: Pick<AtemStatus, 'connected' | 'tally'>,
+): string[] {
+	if (!status.connected) return []
+	return settings.cameras
+		.filter((c) => {
+			const input = settings.tally.inputs[c.id]
+			return !!input && status.tally.program.includes(input)
+		})
+		.map((c) => c.id)
+}
+
 export class TallyDriver {
 	/** What each camera was last told */
 	readonly #told = new Map<string, boolean>()

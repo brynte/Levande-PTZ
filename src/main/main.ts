@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electr
 import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
+import type http from 'node:http'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { SerialPort } from 'serialport'
@@ -31,11 +32,14 @@ import { Updater } from './updater.js'
 import { VideoService } from './video/service.js'
 import { viewerCamera, viewerLabel, viewerTally } from './video/label.js'
 import { VISCA_CATALOGUE } from './visca/catalogue.js'
+import { PresetImages, fetchPicture, pictureUrl } from './pictures.js'
+import { findCameras } from './discover.js'
+import { Profiles } from './profiles.js'
 import { readControls, sendControl, sendRaw } from './visca/panel.js'
 import { AtemTally } from './tally/atem.js'
 import { localAddresses, PanelServer } from './panels/server.js'
 import { addAddress, freeAddress, ourAddresses, removeAddress } from './panels/addresses.js'
-import { AuxFollower, TALLY_PROTOCOLS, TallyDriver, wantedTally } from './tally/driver.js'
+import { AuxFollower, TALLY_PROTOCOLS, TallyDriver, onAirCameras, wantedTally } from './tally/driver.js'
 import { protocolOf, type TransportKind } from './visca/transports.js'
 import { listNetworks, networkFor, type NetworkInfo, type NetworkStatus } from './network.js'
 import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
@@ -53,6 +57,9 @@ const execFileAsync = promisify(execFile)
 
 let engine: Engine | undefined
 let store: SettingsStore | undefined
+/** A camera's still now, for the phone page */
+let stillSource: ((cameraId: string) => Promise<{ jpeg?: Buffer; error?: string }>) | undefined
+let presetImageSource: PresetImages | undefined
 let api: ApiServer | undefined
 let video: VideoService | undefined
 /** Tally from an ATEM switcher */
@@ -276,6 +283,7 @@ function networkStatus(settings: Settings): NetworkStatus {
 }
 
 function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, videoService: VideoService): void {
+	const profiles = new Profiles(path.join(app.getPath('userData'), 'profiles'))
 	ipcMain.handle('init', async () => ({
 		settings: e.settings,
 		state: e.state,
@@ -329,6 +337,7 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	}
 	atem.on('status', (status) => {
 		send('tally-status', status)
+		e.setOnAir(onAirCameras(e.settings, status))
 		applyTally()
 		followAux()
 		showViewerLabel()
@@ -345,12 +354,96 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			if (Number.isInteger(config.aux) && config.aux! >= 0 && config.aux! <= 24) s.tally.aux = config.aux!
 		}),
 	)
-	ipcMain.handle('tally:input', (_event, cameraId: string, input: number | null) =>
-		e.updateSettings((s) => {
+	ipcMain.handle('tally:input', (_event, cameraId: string, input: number | null) => {
+		const next = e.updateSettings((s) => {
 			if (input && Number.isInteger(input) && input > 0) s.tally.inputs[cameraId] = input
 			else delete s.tally.inputs[cameraId]
+		})
+		e.setOnAir(onAirCameras(next, atem.status))
+		return next
+	})
+
+	// Stills: the camera's own picture, else the capture card while it shows that camera
+	const presetImages = new PresetImages(path.join(app.getPath('userData'), 'presets'))
+	const still = async (cameraId: string): Promise<{ jpeg?: Buffer; error?: string }> => {
+		const camera = e.settings.cameras.find((c) => c.id === cameraId)
+		if (!camera) return { error: 'No such camera' }
+		const url = pictureUrl(camera, e.settings.pictures[cameraId])
+		let error = url ? '' : 'This camera has no picture of its own'
+		if (url) {
+			try {
+				return { jpeg: await fetchPicture(url, camera.username, camera.password) }
+			} catch (err) {
+				error = (err as Error).message
+			}
+		}
+		if (viewerCamera(e.settings, e.state.controllers, panelServer?.picked) === cameraId) {
+			const jpeg = await videoService.still()
+			if (jpeg) return { jpeg }
+		}
+		return { error }
+	}
+	e.on('action', (cameraId, action) => {
+		if (action.type !== 'presetSet') return
+		void still(cameraId).then(({ jpeg, error }) => {
+			if (jpeg) {
+				presetImages.save(cameraId, action.preset, jpeg)
+				send('preset-image', { cameraId, preset: action.preset })
+			} else console.info(`No image for preset ${action.preset + 1}: ${error}`)
+		})
+	})
+	ipcMain.handle('preset:images', (_event, cameraId: string) => presetImages.list(cameraId))
+	ipcMain.handle('snapshot:get', async (_event, cameraId: string) => {
+		const { jpeg, error } = await still(cameraId)
+		return jpeg ? { data: `data:image/jpeg;base64,${jpeg.toString('base64')}` } : { error }
+	})
+	ipcMain.handle('picture:save', (_event, cameraId: string, url: string) =>
+		e.updateSettings((s) => {
+			const u = String(url ?? '').trim()
+			if (u) s.pictures[cameraId] = u
+			else delete s.pictures[cameraId]
 		}),
 	)
+	stillSource = still
+	presetImageSource = presetImages
+
+	// Live (on program): slower, locked, presets kept off it; and cameras locked by hand
+	ipcMain.handle('onair:save', (_event, config: Partial<Settings['onAir']>) =>
+		e.updateSettings((s) => {
+			s.onAir = { ...s.onAir, ...config }
+		}),
+	)
+	ipcMain.handle('camera:lock', (_event, cameraId: string, locked: boolean) => {
+		e.setLocked(cameraId, locked === true)
+		return e.settings
+	})
+	ipcMain.handle('scene:save', (_event, scene: Settings['scenes'][number]) =>
+		e.updateSettings((s) => {
+			const i = s.scenes.findIndex((x) => x.id === scene.id)
+			const next = { id: scene.id || randomUUID(), name: scene.name, presets: scene.presets ?? {} }
+			if (i >= 0) s.scenes[i] = next
+			else s.scenes.push(next)
+		}),
+	)
+	ipcMain.handle('scene:remove', (_event, sceneId: string) =>
+		e.updateSettings((s) => {
+			s.scenes = s.scenes.filter((x) => x.id !== sceneId)
+		}),
+	)
+	ipcMain.handle('ui:save', (_event, ui: Partial<Settings['ui']>) =>
+		e.updateSettings((s) => {
+			s.ui = { ...s.ui, ...ui }
+		}),
+	)
+	ipcMain.handle('scene:recall', (_event, sceneId: string) => e.recallScene(sceneId))
+	// Tell the window why a camera didn't do as asked, at most every 2 s per camera and reason
+	const toldAt = new Map<string, number>()
+	e.on('refused', (cameraId, reason) => {
+		const key = `${cameraId}:${reason}`
+		if (Date.now() - (toldAt.get(key) ?? 0) < 2000) return
+		toldAt.set(key, Date.now())
+		send('notice', { cameraId, reason })
+	})
 
 	// Hardware controllers taking Levande PTZ for their cameras
 	const panels = new PanelServer({
@@ -441,11 +534,14 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			s.cameras = s.cameras.map((c) => (c.id === camera.id ? camera : c))
 		}),
 	)
-	ipcMain.handle('camera:remove', (_event, id: string) =>
-		e.updateSettings((s) => {
+	ipcMain.handle('camera:remove', (_event, id: string) => {
+		const next = e.updateSettings((s) => {
 			s.cameras = s.cameras.filter((c) => c.id !== id)
-		}),
-	)
+		})
+		// Its preset images go too, unless a saved profile still has the camera
+		if (!profiles.usesCamera(id)) presetImageSource?.remove(id)
+		return next
+	})
 	ipcMain.handle('camera:select', (_event, id: string) =>
 		e.updateSettings((s) => {
 			s.activeCameraId = id
@@ -548,6 +644,27 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 			.map((p) => ({ path: p.path, label: p.manufacturer ?? '' }))
 	})
 	ipcMain.handle('onvif:discover', () => discover())
+	ipcMain.handle('discover:all', () => findCameras())
+
+	// Profiles: the whole setup for a place or production, saved and loaded by name
+	ipcMain.handle('profile:list', () => profiles.list())
+	ipcMain.handle('profile:save', (_event, name: string) => {
+		try {
+			return { profiles: profiles.save(name, e.settings) }
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
+	ipcMain.handle('profile:load', (_event, id: string) => {
+		try {
+			const next = profiles.apply(id, e.settings)
+			e.updateSettings((s) => Object.assign(s, next))
+			return {}
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
+	ipcMain.handle('profile:remove', (_event, id: string) => profiles.remove(id))
 
 	e.on('state', (state) => {
 		send('state', state)
@@ -566,6 +683,51 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 		followAux()
 		panels.apply(settings.panels)
 	})
+}
+
+/** The phone page and its pictures, on the API's port */
+function phoneRoutes(request: http.IncomingMessage, response: http.ServerResponse): boolean {
+	const url = new URL(request.url ?? '/', 'http://localhost')
+	const file = (name: string, type: string) => {
+		try {
+			response.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' })
+			response.end(readFileSync(name))
+		} catch {
+			response.writeHead(404)
+			response.end()
+		}
+		return true
+	}
+	if (request.method !== 'GET') return false
+	if (url.pathname === '/' || url.pathname === '/remote')
+		return file(path.join(app.getAppPath(), 'src/renderer/remote.html'), 'text/html; charset=utf-8')
+	if (url.pathname === '/remote.js')
+		return file(path.join(app.getAppPath(), 'dist/renderer/remote.js'), 'text/javascript; charset=utf-8')
+	const jpeg = (image: Buffer | undefined) => {
+		response.writeHead(image ? 200 : 404, {
+			'content-type': image ? 'image/jpeg' : 'text/plain',
+			'cache-control': 'no-store',
+		})
+		response.end(image ?? 'No picture')
+	}
+	const preset = /^\/preset\/([\w-]+)\/(\d+)$/.exec(url.pathname)
+	if (preset) {
+		jpeg(presetImageSource?.read(preset[1]!, Number(preset[2])))
+		return true
+	}
+	const still = /^\/still\/([\w-]+)$/.exec(url.pathname)
+	if (still && stillSource) {
+		void stillSource(still[1]!).then(({ jpeg: image }) => jpeg(image))
+		return true
+	}
+	return false
+}
+
+/** The phone page's address on each network, for Settings */
+function remoteUrls(settings: Settings): string[] {
+	if (!settings.api.enabled) return []
+	if (!settings.api.allowRemote) return [`http://127.0.0.1:${settings.api.port}/`]
+	return listNetworks().map((n) => `http://${n.address}:${settings.api.port}/  (${n.name})`)
 }
 
 /** What an error report says about the computer, its networks and the cameras */
@@ -693,6 +855,8 @@ app.whenReady().then(() => {
 	video = new VideoService()
 	registerIpc(engine, gamepads, api, video)
 	registerSupportIpc(engine, store)
+	api.setRoutes(phoneRoutes)
+	ipcMain.handle('remote:url', () => remoteUrls(engine!.settings))
 	// Asleep, nothing could send a stop: stop every camera on the way down
 	powerMonitor.on('suspend', () => {
 		console.warn('The Mac is going to sleep: stopping every camera')

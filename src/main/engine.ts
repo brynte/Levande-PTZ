@@ -45,6 +45,20 @@ export interface EngineEvents {
 	settings: [Settings]
 	/** A one-off action reached a camera, from a controller button, the window or the API */
 	action: [cameraId: string, action: CameraAction]
+	/** Something was kept from a camera: it is locked, or live with its presets protected */
+	refused: [cameraId: string, reason: RefusedReason]
+}
+
+export type RefusedReason = 'locked' | 'live-locked' | 'live-preset'
+
+/** Commands a locked camera still takes: they don't change the picture */
+const PASSES_LOCK = new Set<CameraCommand['type']>(['tally'])
+
+/** Speeds scaled down, anything moving still at least the slowest speed */
+export function scaleMotion(motion: Motion, factor: number): Motion {
+	if (factor >= 1) return motion
+	const scale = (v: number) => (v === 0 ? 0 : Math.sign(v) * Math.max(1, Math.round(Math.abs(v) * factor)))
+	return { pan: scale(motion.pan), tilt: scale(motion.tilt), zoom: scale(motion.zoom), focus: scale(motion.focus) }
 }
 
 /** Actions from the window rather than a controller, acting on the camera the window shows */
@@ -88,6 +102,8 @@ export class Engine extends EventEmitter<EngineEvents> {
 
 	#stateTimer: ReturnType<typeof setTimeout> | undefined
 	#stopped = false
+	/** Cameras on program (live), from the switcher's tally */
+	#onAir = new Set<string>()
 
 	constructor(store: SettingsStore, sources: ControllerSource[]) {
 		super()
@@ -104,6 +120,42 @@ export class Engine extends EventEmitter<EngineEvents> {
 
 	get settings(): Settings {
 		return this.#store.get()
+	}
+
+	/** Cameras on program now */
+	get onAir(): string[] {
+		return [...this.#onAir]
+	}
+
+	/** Which cameras are on program; a change may lock or slow some */
+	setOnAir(cameraIds: Iterable<string>): void {
+		const next = new Set(cameraIds)
+		if (next.size === this.#onAir.size && [...next].every((id) => this.#onAir.has(id))) return
+		this.#onAir = next
+		this.#drive()
+	}
+
+	/** Why a camera may not be moved now, if it may not */
+	lockedReason(cameraId: string, settings = this.#store.get()): RefusedReason | undefined {
+		if (settings.locked.includes(cameraId)) return 'locked'
+		if (settings.onAir.lock && this.#onAir.has(cameraId)) return 'live-locked'
+		return undefined
+	}
+
+	setLocked(cameraId: string, locked: boolean): void {
+		this.updateSettings((s) => {
+			s.locked = s.locked.filter((id) => id !== cameraId)
+			if (locked) s.locked.push(cameraId)
+		})
+	}
+
+	/** Every camera of a scene to its preset; locked and protected ones are left where they are */
+	recallScene(sceneId: string): boolean {
+		const scene = this.#store.get().scenes.find((s) => s.id === sceneId)
+		if (!scene) return false
+		for (const [cameraId, preset] of Object.entries(scene.presets))
+			this.#runOnCamera(cameraId, { type: 'presetRecall', preset })
+		return true
 	}
 
 	get state(): EngineState {
@@ -308,6 +360,12 @@ export class Engine extends EventEmitter<EngineEvents> {
 		if (!controller || action.type === 'none' || action.type === 'hold') return
 
 		switch (action.type) {
+			case 'scene':
+				this.recallScene(action.sceneId)
+				return
+			case 'toggleLock':
+				if (controller.cameraId) this.setLocked(controller.cameraId, !settings.locked.includes(controller.cameraId))
+				return
 			case 'nextCamera':
 			case 'previousCamera':
 			case 'selectCamera': {
@@ -338,10 +396,27 @@ export class Engine extends EventEmitter<EngineEvents> {
 		cameraId: string,
 		action:
 			| CameraAction
-			| Exclude<ButtonAction, { type: 'none' | 'nextCamera' | 'previousCamera' | 'selectCamera' | 'hold' }>,
+			| Exclude<
+					ButtonAction,
+					{ type: 'none' | 'nextCamera' | 'previousCamera' | 'selectCamera' | 'hold' | 'scene' | 'toggleLock' }
+			  >,
 	): void {
 		const camera = this.#cameras.get(cameraId)
 		if (!camera) return
+		const settings = this.#store.get()
+		const locked = this.lockedReason(cameraId, settings)
+		if (locked && !PASSES_LOCK.has(action.type)) {
+			this.emit('refused', cameraId, locked)
+			return
+		}
+		if (
+			(action.type === 'presetRecall' || action.type === 'home') &&
+			settings.onAir.protectPresets &&
+			this.#onAir.has(cameraId)
+		) {
+			this.emit('refused', cameraId, 'live-preset')
+			return
+		}
 		camera.command(action)
 		this.emit('action', cameraId, action)
 	}
@@ -376,6 +451,15 @@ export class Engine extends EventEmitter<EngineEvents> {
 			const config = settings.cameras.find((c) => c.id === cameraId)
 			if (config)
 				byCamera.set(cameraId, mergeMotion(byCamera.get(cameraId) ?? STOPPED, fractionToMotion(fraction, config)))
+		}
+		// A locked camera stays put; a live one moves at the live speed
+		for (const [id, motion] of byCamera) {
+			const locked = this.lockedReason(id, settings)
+			if (locked) {
+				// Someone is trying: say why nothing happens (the window throttles these)
+				if (Object.values(motion).some((v) => v !== 0)) this.emit('refused', id, locked)
+				byCamera.set(id, { ...STOPPED })
+			} else if (this.#onAir.has(id)) byCamera.set(id, scaleMotion(motion, settings.onAir.speed / 100))
 		}
 		this.#cameraMotion = Object.fromEntries(
 			[...this.#cameras.keys()].map((id) => [id, byCamera.get(id) ?? { ...STOPPED }]),

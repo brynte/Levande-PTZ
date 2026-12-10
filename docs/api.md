@@ -38,9 +38,12 @@ reassigned, or their health changes.
 			"protocol": "sony-udp",
 			"address": "10.0.0.81:52381",
 			"status": "responding",
-			"controllers": ["hid:3032…"]
+			"controllers": ["hid:3032…"],
+			"live": false,
+			"locked": false
 		}
 	],
+	"scenes": [{ "id": "1f0e…", "name": "Talare" }],
 	"controllers": [
 		{
 			"id": "hid:3032…",
@@ -61,6 +64,9 @@ reassigned, or their health changes.
 | `cameras[].status`      | `responding`, `not-responding`, `waiting` (no reply yet), `not-connected` or `error`                                      |
 | `cameras[].error`       | With `status: "error"`, what went wrong                                                                                   |
 | `cameras[].controllers` | Connected controllers currently driving this camera                                                                       |
+| `cameras[].live`        | On program, by the ATEM's tally                                                                                           |
+| `cameras[].locked`      | Locked by hand (`lock`), or live while "lock the live camera" is on: nothing moves it                                     |
+| `scenes`                | The scenes, for `recallScene`                                                                                             |
 | `controllers[].kind`    | `gamepad`, `dji` or `spacemouse`                                                                                          |
 | `controllers[].live`    | Connected and reporting; `false` while it has gone quiet (and its camera is stopped)                                      |
 | `controllers[].camera`  | The camera it drives, or `null`                                                                                           |
@@ -118,6 +124,19 @@ named by `id` or name.
 | `autoFocus`            | `enabled`, `camera`?                          | Turns autofocus on or off                                                 |
 | `move`                 | `camera`?, `pan`?, `tilt`?, `zoom`?, `focus`? | Starts or changes a movement (see below)                                  |
 | `stop`                 | `camera`?                                     | Stops your movements: on that camera, or with no `camera`, on all of them |
+| `recallScene`          | `scene` (id, name or number from 1)           | Sends every camera of the scene to its preset; locked cameras stay        |
+| `lock`                 | `camera`?, `locked`? (leave out to toggle)    | Locks or unlocks a camera                                                 |
+
+A request on a locked camera, or a preset on the live camera while presets are protected, answers
+with an error saying so.
+
+## Phone and iPad
+
+The same port serves a control page over HTTP: `http://<this computer>:8765/` (with "Allow
+connections from other computers" on). It moves the cameras with a pad and a zoom rocker, recalls
+and stores presets (with their pictures), recalls scenes and locks a camera. `GET /still/<camera id>`
+gives the camera's latest still as a JPEG, `GET /preset/<camera id>/<preset from 1>` a preset's
+picture.
 
 ### Moving cameras
 

@@ -10,6 +10,7 @@
  * See docs/api.md for the requests.
  */
 import { EventEmitter } from 'node:events'
+import http from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { Engine, EngineState } from './engine.js'
 import type { ApiSettings, Settings } from './settings.js'
@@ -49,10 +50,18 @@ export function cameraStatusName(state: EngineState, id: string): { status: Came
 
 class RequestError extends Error {}
 
+/**
+ * Plain HTTP on the API's port, beside the WebSocket: the phone page and its pictures. Answers
+ * true when it took the request.
+ */
+export type HttpRoutes = (request: http.IncomingMessage, response: http.ServerResponse) => boolean
+
 export class ApiServer extends EventEmitter<ApiEvents> {
 	readonly #engine: Engine
 	readonly #version: string
 	#server: WebSocketServer | undefined
+	#http: http.Server | undefined
+	#routes: HttpRoutes | undefined
 	#config: ApiSettings | undefined
 	#status: ApiStatus = { listening: false, url: undefined, clients: 0, error: undefined }
 
@@ -81,6 +90,11 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 		return this.#status
 	}
 
+	/** What else the port serves over plain HTTP */
+	setRoutes(routes: HttpRoutes): void {
+		this.#routes = routes
+	}
+
 	start(): void {
 		this.#configure(this.#engine.settings.api)
 		this.#telemetryTimer = setInterval(() => this.#broadcastTelemetryIfChanged(), TELEMETRY_INTERVAL)
@@ -107,26 +121,37 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 
 	#listen(config: ApiSettings): void {
 		const host = config.allowRemote ? '0.0.0.0' : '127.0.0.1'
-		const server = new WebSocketServer({ host, port: config.port })
+		const web = http.createServer((request, response) => {
+			if (this.#routes?.(request, response)) return
+			response.writeHead(404, { 'content-type': 'text/plain' })
+			response.end('Not found')
+		})
+		const server = new WebSocketServer({ server: web })
 		this.#server = server
+		this.#http = web
 
-		server.on('listening', () => {
+		web.on('listening', () => {
 			const shown = config.allowRemote ? 'this computer’s address' : '127.0.0.1'
 			this.#setStatus({ listening: true, url: `ws://${shown}:${config.port}`, error: undefined })
 		})
-		server.on('error', (e: NodeJS.ErrnoException) => {
+		web.on('error', (e: NodeJS.ErrnoException) => {
 			const error = e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use` : e.message
 			this.#setStatus({ listening: false, url: undefined, error })
 		})
 		server.on('connection', (socket) => this.#onConnection(socket))
+		web.listen(config.port, host)
 	}
 
 	async #close(): Promise<void> {
 		const server = this.#server
+		const web = this.#http
 		this.#server = undefined
+		this.#http = undefined
 		if (!server) return
 		for (const client of server.clients) client.terminate()
 		await new Promise<void>((resolve) => server.close(() => resolve()))
+		web?.closeAllConnections()
+		await new Promise<void>((resolve) => (web?.listening ? web.close(() => resolve()) : resolve()))
 		this.#setStatus({ listening: false, url: undefined, clients: 0 })
 	}
 
@@ -242,16 +267,21 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 				const preset = Number(r.preset)
 				// Presets are numbered from 1, as in the window; the wire counts from 0
 				if (!Number.isInteger(preset) || preset < 1 || preset > 256) throw new RequestError('preset must be 1-256')
+				const camera = this.#cameraOrActive(r.camera)
+				this.#mayRun(camera, r.type === 'presetRecall')
 				engine.cameraAction(
 					{ type: r.type === 'presetRecall' ? 'presetRecall' : 'presetSet', preset: preset - 1 },
-					this.#cameraOrActive(r.camera),
+					camera,
 				)
 				return undefined
 			}
 
-			case 'home':
-				engine.cameraAction({ type: 'home' }, this.#cameraOrActive(r.camera))
+			case 'home': {
+				const camera = this.#cameraOrActive(r.camera)
+				this.#mayRun(camera, true)
+				engine.cameraAction({ type: 'home' }, camera)
 				return undefined
+			}
 
 			case 'onePushFocus':
 				engine.cameraAction({ type: 'onePushFocus' }, this.#cameraOrActive(r.camera))
@@ -297,6 +327,24 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 				engine.clearExternalMotion(r.camera === undefined ? clientId : `${clientId}${this.#camera(r.camera)}`)
 				return undefined
 
+			case 'recallScene': {
+				const scenes = engine.settings.scenes
+				const scene =
+					scenes.find((x) => x.id === r.scene) ??
+					scenes.find((x) => typeof r.scene === 'string' && x.name.toLowerCase() === r.scene.toLowerCase()) ??
+					(typeof r.scene === 'number' ? scenes[r.scene - 1] : undefined)
+				if (!scene) throw new RequestError(`No scene ${JSON.stringify(r.scene)}`)
+				engine.recallScene(scene.id)
+				return undefined
+			}
+
+			case 'lock': {
+				const camera = this.#cameraOrActive(r.camera)
+				const locked = typeof r.locked === 'boolean' ? r.locked : !engine.settings.locked.includes(camera)
+				engine.setLocked(camera, locked)
+				return { locked }
+			}
+
 			default:
 				throw new RequestError(`Unknown request type ${JSON.stringify(r.type)}`)
 		}
@@ -311,6 +359,15 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 			(typeof value === 'number' ? cameras[value - 1] : undefined)
 		if (!camera) throw new RequestError(`No camera ${JSON.stringify(value)}`)
 		return camera.id
+	}
+
+	/** Refuse, with a reason, what the engine would quietly leave undone */
+	#mayRun(cameraId: string | undefined, preset: boolean): void {
+		if (!cameraId) return
+		const why = this.#engine.lockedReason(cameraId)
+		if (why) throw new RequestError(why === 'locked' ? 'camera is locked' : 'camera is live and locked')
+		if (preset && this.#engine.settings.onAir.protectPresets && this.#engine.onAir.includes(cameraId))
+			throw new RequestError('camera is live: no presets on it')
 	}
 
 	#cameraOrActive(value: unknown): string {
@@ -345,6 +402,8 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 				protocol: c.kind,
 				address: KINDS[c.kind].serial ? c.serialPath : `${c.host}:${c.port}`,
 				...cameraStatusName(state, c.id),
+				live: this.#engine.onAir.includes(c.id),
+				locked: !!this.#engine.lockedReason(c.id, settings),
 				controllers: settings.controllers
 					.filter((x) => x.cameraId === c.id && state.controllers[x.id])
 					.map((x) => x.id),
@@ -357,6 +416,7 @@ export class ApiServer extends EventEmitter<ApiEvents> {
 				live: state.controllers[c.id]?.live ?? false,
 				camera: c.cameraId ?? null,
 			})),
+			scenes: settings.scenes.map((x) => ({ id: x.id, name: x.name })),
 		}
 	}
 

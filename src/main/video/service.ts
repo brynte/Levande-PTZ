@@ -51,6 +51,8 @@ export class VideoService extends EventEmitter<VideoEvents> {
 	#capture: CaptureReport = { state: 'off' }
 	#restart: ReturnType<typeof setTimeout> | undefined
 	#stopped = false
+	/** Waiting for a still from the capture, e.g. for a preset's image */
+	#stillWaiters: ((jpeg: Buffer | undefined) => void)[] = []
 
 	/** What browser viewers show over the picture, such as the camera a controller is on */
 	setLabel(label: string, tally: ViewerTally = ''): void {
@@ -75,13 +77,38 @@ export class VideoService extends EventEmitter<VideoEvents> {
 		})
 		ipcMain.handle('video:config', (event) => (fromCapture(event) ? this.#settings : undefined))
 		ipcMain.on('video:jpeg-frame', (event, image: Uint8Array) => {
-			if (fromCapture(event)) this.#server.pushJpeg(image)
+			if (!fromCapture(event)) return
+			if (this.#stillWaiters.length) {
+				const waiters = this.#stillWaiters
+				this.#stillWaiters = []
+				for (const resolve of waiters) resolve(Buffer.from(image))
+				if (!this.#server.jpegWanted) this.#toWindow('video:jpeg', false)
+			}
+			this.#server.pushJpeg(image)
 		})
 		ipcMain.handle('video:jpeg-wanted', (event) => fromCapture(event) && this.#server.jpegWanted)
 	}
 
 	get status(): VideoStatus {
 		return { capture: this.#capture, server: this.#server.status }
+	}
+
+	/** A still of what the capture card shows now, as JPEG; undefined when it isn't capturing */
+	still(timeout = 2000): Promise<Buffer | undefined> {
+		if (!this.#window || this.#capture.state !== 'running') return Promise.resolve(undefined)
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => {
+				this.#stillWaiters = this.#stillWaiters.filter((w) => w !== done)
+				if (!this.#stillWaiters.length && !this.#server.jpegWanted) this.#toWindow('video:jpeg', false)
+				resolve(undefined)
+			}, timeout)
+			const done = (jpeg: Buffer | undefined) => {
+				clearTimeout(timer)
+				resolve(jpeg)
+			}
+			this.#stillWaiters.push(done)
+			this.#toWindow('video:jpeg', true)
+		})
 	}
 
 	/** Start, stop or reconfigure to match the settings */

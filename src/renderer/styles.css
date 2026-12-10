@@ -269,6 +269,18 @@ figcaption {
 	font-size: 16px;
 	font-weight: 600;
 }
+.presets {
+	grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+.presets button.has-image {
+	background-size: cover;
+	background-position: center;
+	color: #fff;
+	text-shadow:
+		0 1px 3px #000,
+		0 0 6px #000;
+	align-content: end;
+}
 body.store-mode .presets button {
 	border-color: var(--warn);
 	color: var(--warn);
@@ -684,7 +696,7 @@ code {
 	box-shadow: inset 4px 0 0 var(--bad);
 }
 .nav-list button.on-air .sub::after {
-	content: ' · on air';
+	content: ' · live';
 	color: var(--bad);
 	font-weight: 600;
 }
@@ -780,4 +792,271 @@ p.bad {
 	gap: 8px;
 	align-items: center;
 	margin: 8px 0;
+}
+
+/* --- Live, lock, exposure ------------------------------------------------------- */
+
+.live-pill {
+	background: var(--bad);
+	color: #fff;
+	font-weight: 600;
+}
+.live-pill.locked:not(:empty) {
+	box-shadow: 0 0 0 2px var(--warn);
+}
+.lock-button.locked {
+	border-color: var(--warn);
+	color: var(--warn);
+}
+.nav-list button.locked {
+	box-shadow: inset -4px 0 0 var(--warn);
+}
+.nav-list button.locked .sub::before {
+	content: var(--locked-label, 'locked · ');
+	color: var(--warn);
+	font-weight: 600;
+}
+.nav-list button.on-air.locked {
+	box-shadow:
+		inset 4px 0 0 var(--bad),
+		inset -4px 0 0 var(--warn);
+}
+.exposure-head {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	margin: 20px 0 8px;
+}
+.exposure {
+	display: grid;
+	gap: 6px;
+}
+.exposure-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+.exposure-label {
+	width: 110px;
+	color: var(--muted);
+	font-size: 13px;
+}
+.picture-form {
+	margin-top: 12px;
+}
+
+/* --- Notices ---------------------------------------------------------------------- */
+
+.notice {
+	position: fixed;
+	right: 20px;
+	bottom: 20px;
+	max-width: 420px;
+	padding: 10px 14px;
+	border-radius: var(--radius);
+	background: var(--warn);
+	color: #111;
+	font-weight: 600;
+	opacity: 0;
+	transform: translateY(8px);
+	transition:
+		opacity 0.2s,
+		transform 0.2s;
+	pointer-events: none;
+	z-index: 10;
+}
+.notice.shown {
+	opacity: 1;
+	transform: none;
+}
+
+/* --- Sidebar extras ----------------------------------------------------------------- */
+
+.button-row.tight {
+	margin: 6px 0 0;
+	gap: 6px;
+}
+.button.wide {
+	width: 100%;
+	margin-top: 6px;
+}
+.sidebar .button.active {
+	border-color: var(--accent);
+	color: var(--accent);
+}
+.scene-list {
+	list-style: none;
+	margin: 0 0 8px;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.scene-list .empty {
+	color: var(--muted);
+	font-size: 13px;
+}
+
+/* --- Scenes ------------------------------------------------------------------------- */
+
+.scene-editor {
+	display: grid;
+	gap: 12px;
+}
+.scene-card {
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	padding: 12px;
+	background: var(--panel-2);
+}
+.scene-head {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 10px;
+}
+.scene-head input {
+	flex: 1;
+	font-weight: 600;
+}
+.scene-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 8px;
+}
+.scene-grid label {
+	display: grid;
+	gap: 4px;
+	font-size: 13px;
+	color: var(--muted);
+}
+
+/* --- Multiview ---------------------------------------------------------------------- */
+
+.multiview {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	gap: 10px;
+	margin: 12px 0;
+}
+.multiview .tile {
+	position: relative;
+	aspect-ratio: 16 / 9;
+	padding: 0;
+	border: 3px solid var(--line);
+	border-radius: var(--radius);
+	background: #000;
+	overflow: hidden;
+	cursor: pointer;
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+}
+.multiview .tile img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.multiview .tile.picked {
+	border-color: var(--accent);
+}
+.multiview .tile.live {
+	border-color: var(--bad);
+}
+.multiview .tile.locked .tile-name::after {
+	content: var(--locked-label-after, ' · locked');
+	color: var(--warn);
+}
+.multiview .tile-text {
+	padding: 12px;
+	font-size: 12px;
+	text-align: center;
+}
+.multiview .tile-name {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 4px 8px;
+	background: rgb(0 0 0 / 0.6);
+	color: #fff;
+	font-size: 13px;
+	font-weight: 600;
+	text-align: left;
+}
+
+/* --- Find cameras, network check, profiles, panel help ------------------------------ */
+
+table.found {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+	margin: 8px 0;
+}
+table.found th,
+table.found td {
+	text-align: left;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--line);
+	vertical-align: top;
+}
+table.found th {
+	color: var(--muted);
+	font-weight: 500;
+}
+td.bad,
+li.bad {
+	color: var(--bad);
+}
+td.good,
+li.good {
+	color: var(--good);
+}
+td.wrap {
+	max-width: 360px;
+}
+.warnings {
+	margin: 8px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
+}
+.profile-list {
+	list-style: none;
+	padding: 0;
+	margin: 8px 0;
+	display: grid;
+	gap: 6px;
+}
+.profile-list li {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+}
+.profile-list li strong {
+	min-width: 140px;
+}
+.profile-list li .muted {
+	flex: 1;
+	font-size: 13px;
+}
+#profile-name {
+	min-width: 260px;
+}
+.panel-help {
+	margin: 8px 0;
+	font-size: 13px;
+}
+.panel-help summary {
+	cursor: pointer;
+	color: var(--accent);
+}
+.panel-help .help-block h4 {
+	margin: 12px 0 4px;
+}
+.panel-help ol {
+	margin: 0;
+	padding-left: 20px;
 }

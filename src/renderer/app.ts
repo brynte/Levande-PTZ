@@ -12,6 +12,19 @@ import type { PanelPick, PanelStatus } from '../main/panels/server.js'
 import type { NetworkInfo, NetworkStatus } from '../main/network.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
 import { renderDiagnosis, setupSupport } from './support.js'
+import { startTranslating } from './i18n.js'
+import {
+	isLocked,
+	renderCameraExtras,
+	renderMultiview,
+	renderOnAirForm,
+	renderSceneList,
+	renderScenesView,
+	repaintPresetImages,
+	setMultiview,
+	setupExtras,
+} from './extras.js'
+import { refreshProfiles, renderDiscovery, renderLanguage, renderPanelHelp, setupDiscovery } from './discovery.js'
 
 declare global {
 	interface Window {
@@ -62,7 +75,14 @@ let defaultPorts: Record<string, number> = {}
 let kinds: Record<string, KindInfo> = {}
 let layouts: InitData['layouts']
 
-type Selection = { type: 'camera'; id: string } | { type: 'controller'; id: string } | { type: 'settings' } | undefined
+type Selection =
+	| { type: 'camera'; id: string }
+	| { type: 'controller'; id: string }
+	| { type: 'settings' }
+	| { type: 'scenes' }
+	| { type: 'multiview' }
+	| { type: 'discovery' }
+	| undefined
 let apiStatus: ApiStatus
 let tallyStatus: AtemStatus
 let panelStatus: PanelStatus | undefined
@@ -232,6 +252,7 @@ function renderCameraPanels(camera: CameraConfig): void {
 		select.replaceChildren(...options)
 		select.value = current
 	}
+	renderPanelHelp(current)
 	const status = panelStatus?.cameras[camera.id]
 	const detail = $('#camera-panel-detail')
 	const log = $<HTMLPreElement>('#camera-panel-log')
@@ -344,6 +365,7 @@ function renderSidebar(): void {
 				() => select({ type: 'camera', id: camera.id }),
 			)
 			item.querySelector('button')!.classList.toggle('on-air', onAir(camera.id))
+			item.querySelector('button')!.classList.toggle('locked', isLocked(camera.id))
 			return item
 		}),
 	)
@@ -370,6 +392,7 @@ function renderSidebar(): void {
 		empty.textContent = 'None yet'
 		list.append(empty)
 	}
+	renderSceneList()
 	renderDots()
 }
 
@@ -386,6 +409,7 @@ function renderDots(): void {
 
 function select(next: Selection): void {
 	releaseAll()
+	if (next?.type === 'settings' && selection?.type !== 'settings') void refreshProfiles()
 	selection = next
 	if (next?.type === 'camera' && next.id !== settings.activeCameraId) void api.selectCamera(next.id)
 	formSource = ''
@@ -402,6 +426,7 @@ function renderCameraView(): void {
 	const { tone, label } = cameraTone(camera.id)
 	setPill($('#camera-status'), tone, label)
 	renderDiagnosis(camera.id, tone === 'good')
+	renderCameraExtras(camera.id)
 
 	const drivers = settings.controllers.filter((c) => c.cameraId === camera.id && state.controllers[c.id])
 	$('#camera-drivers').textContent = drivers.length ? `Driven by ${drivers.map((c) => c.name).join(', ')}` : ''
@@ -428,6 +453,7 @@ function renderPresets(): void {
 		})
 		grid.append(button)
 	}
+	repaintPresetImages()
 }
 
 /** Light a button up briefly, starting over if it is already lit */
@@ -917,6 +943,10 @@ function buttonActionOptions(): HTMLOptionElement[] {
 			option('Auto iris on', { type: 'autoIris', enabled: true }),
 			option('Auto iris off (manual)', { type: 'autoIris', enabled: false }),
 		]),
+		group('Scenes and lock', [
+			...settings.scenes.map((scene) => option(`Scene: ${scene.name}`, { type: 'scene', sceneId: scene.id })),
+			option('Lock / unlock this camera', { type: 'toggleLock' }),
+		]),
 	]
 }
 
@@ -1083,6 +1113,8 @@ function renderSettingsView(): void {
 	}
 	renderApiStatus()
 	renderTallySettings()
+	renderOnAirForm()
+	renderLanguage()
 	renderFollow()
 	renderPanelPicks()
 	renderVideoForm()
@@ -1122,7 +1154,21 @@ function renderApiStatus(): void {
 	$('#api-detail').textContent = s.listening
 		? `Listening on ${s.url}${settings.api.allowRemote ? '' : ' (this computer only)'}`
 		: ''
+	const key = JSON.stringify([settings.api, s.listening, networkStatus.networks])
+	if (key !== remoteUrlsFor) {
+		remoteUrlsFor = key
+		void (api.call('remote:url') as Promise<string[]>).then((urls) => {
+			$('#remote-urls').replaceChildren(
+				...(s.listening ? urls : []).map((url) => {
+					const li = document.createElement('li')
+					li.textContent = url
+					return li
+				}),
+			)
+		})
+	}
 }
+let remoteUrlsFor = ''
 
 function setupSettingsView(): void {
 	$('#open-settings').addEventListener('click', () => select({ type: 'settings' }))
@@ -1317,12 +1363,26 @@ function renderAll(): void {
 	$('#camera-view').hidden = selection?.type !== 'camera'
 	$('#controller-view').hidden = selection?.type !== 'controller'
 	$('#settings-view').hidden = selection?.type !== 'settings'
+	$('#scenes-view').hidden = selection?.type !== 'scenes'
+	$('#multiview-view').hidden = selection?.type !== 'multiview'
+	$('#discovery-view').hidden = selection?.type !== 'discovery'
 	$('#empty-view').hidden = !!selection
+	setMultiview(selection?.type === 'multiview')
+	for (const [id, type] of [
+		['#open-settings', 'settings'],
+		['#open-scenes', 'scenes'],
+		['#open-multiview', 'multiview'],
+		['#open-discovery', 'discovery'],
+	] as const)
+		$(id).classList.toggle('active', selection?.type === type)
 
 	renderSidebar()
 	if (selection?.type === 'camera') renderCameraView()
 	if (selection?.type === 'controller') renderControllerView()
 	if (selection?.type === 'settings') renderSettingsView()
+	if (selection?.type === 'scenes') renderScenesView()
+	if (selection?.type === 'multiview') renderMultiview()
+	if (selection?.type === 'discovery') renderDiscovery()
 }
 
 function setupActions(): void {
@@ -1373,6 +1433,8 @@ async function main(): Promise<void> {
 	videoSizes = init.videoSizes
 	videoRates = init.videoRates
 	$('#version').textContent = `v${init.version}`
+	const language = settings.ui.language
+	startTranslating(language)
 
 	setupCameraForm()
 	setupControllerView()
@@ -1380,6 +1442,23 @@ async function main(): Promise<void> {
 	setupVideoForm()
 	setupActions()
 	setupSupport(() => settings.activeCameraId)
+	setupExtras({
+		settings: () => settings,
+		state: () => state,
+		tally: () => tallyStatus,
+		protocolOf,
+		show: (view) => select({ type: view }),
+		showCamera: (id) => select({ type: 'camera', id }),
+		presetCount: PRESET_COUNT,
+	})
+	setupDiscovery({
+		settings: () => settings,
+		networkStatus: () => networkStatus,
+		localAddresses: () => localAddresses,
+		defaultPorts: () => defaultPorts,
+		showCamera: (id) => select({ type: 'camera', id }),
+		showDiscovery: () => select({ type: 'discovery' }),
+	})
 	setupMoveControls()
 	renderPresets()
 	renderAll()
@@ -1398,9 +1477,16 @@ async function main(): Promise<void> {
 	api.on('tally-status', (payload) => {
 		tallyStatus = payload as AtemStatus
 		renderSidebar()
-		if (selection?.type === 'settings') renderTallySettings()
+		if (selection?.type === 'settings') {
+			renderTallySettings()
+			renderOnAirForm()
+		}
 		const camera = activeCamera()
-		if (selection?.type === 'camera' && camera) renderCameraTally(camera)
+		if (selection?.type === 'camera' && camera) {
+			renderCameraTally(camera)
+			renderCameraExtras(camera.id)
+		}
+		if (selection?.type === 'multiview') renderMultiview()
 	})
 
 	api.on('api-status', (payload) => {
@@ -1430,6 +1516,11 @@ async function main(): Promise<void> {
 
 	api.on('settings', (payload) => {
 		settings = payload as Settings
+		// Another language: draw everything again from the start
+		if (settings.ui.language !== language) {
+			location.reload()
+			return
+		}
 		renderAll()
 	})
 
@@ -1449,6 +1540,7 @@ async function main(): Promise<void> {
 			if (camera) {
 				const { tone, label } = cameraTone(camera.id)
 				setPill($('#camera-status'), tone, label)
+				renderDiagnosis(camera.id, tone === 'good')
 			}
 			renderCameraMotion()
 		}

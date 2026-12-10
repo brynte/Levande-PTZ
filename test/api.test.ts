@@ -125,6 +125,16 @@ test('api: state, moves that merge and stop on disconnect, presets and errors', 
 	assert.match(String(bad.error), /preset/)
 	assert.equal((await c.request({ type: 'move', camera: 'nope', pan: 1 })).ok, false)
 
+	// A locked camera says so, and shows as locked
+	const lock = await c.request({ type: 'lock', camera: 1 })
+	assert.deepEqual(lock.result, { locked: true })
+	const refused = await c.request({ type: 'presetRecall', camera: 1, preset: 1 })
+	assert.equal(refused.ok, false)
+	assert.match(String(refused.error), /locked/)
+	const lockedState = (await c.request({ type: 'getState' })).result as { cameras: { locked: boolean }[] }
+	assert.equal(lockedState.cameras[0].locked, true)
+	assert.deepEqual((await c.request({ type: 'lock', camera: 1 })).result, { locked: false })
+
 	// Disconnecting stops whatever the client was moving
 	c.ws.close()
 	await sleep(80)

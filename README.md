@@ -120,6 +120,26 @@ Choose what each axis does — **pan, tilt, zoom, focus** or nothing — or pick
 
 Any button can instead switch to a specific camera, recall any of presets 1–16, or change the focus mode.
 
+### While live
+
+With tally from an ATEM, the camera on program is marked **Live**. Under **Settings › While live** it can be locked while it is on program, kept from presets and Home (small moves still work), or slowed down to a top speed of your choice. Any camera can also be locked by hand with **Lock** in its view, a controller button or the API.
+
+### Presets, scenes and pictures
+
+A preset stored in Levande PTZ keeps a still of what the camera saw, shown on its button. The picture comes from the camera itself where its protocol has one (Panasonic, Canon, Hikvision, Hanwha, Sony's `oneshotimage.jpg`), from the address under **Picture address**, or else from the capture card while it shows that camera. **Scenes** send several cameras to their presets at once; **Multiview** shows every camera's still, a few a second, with the live one framed in red.
+
+**Exposure and colour** in the camera view sets iris, gain, shutter, exposure mode and white balance (VISCA; Panasonic iris).
+
+### Finding cameras and the network
+
+**Find cameras** searches every network the Mac is on: Sony's own search (the BRC-H800's IP card and newer Sony cameras) and ONVIF, and adds a camera with its protocol picked in one click. **Network check** shows the Mac's networks, which one reaches each camera, and warns of cameras on no network, the same address twice, a panel address the Mac doesn't have, or Wi-Fi.
+
+**Check connection** in each camera's view finds out why a camera doesn't answer: no route, macOS's Local Network permission (with a button to the setting), another program on port 52381, or a camera that doesn't answer its protocol. It checks by itself while a camera isn't responding.
+
+### Profiles and language
+
+**Settings › Profiles** keeps the whole setup for a place or production under a name (Rådman, Konserthuset …): cameras, panel addresses, tally inputs, scenes, pictures, the live settings and each controller's camera. The window is in Swedish or English (**Settings › Language**).
+
 ### Updates
 
 Levande PTZ checks Planen's Nedladdningar (`planen.levandevideo.se/download/levande-ptz-mac.txt`) for a new version when it starts and every few hours, or whenever you choose **Check for Updates…** from the menu bar. A new version opens a window saying what changed; **Download** opens the DMG in the browser, and the new app is dragged to Program as the first time. **Skip This Version** stops it asking about that one.
@@ -155,7 +175,9 @@ With less delay, open `http://<this computer>:8554/` in a browser on the control
 
 - A camera stops within **250 ms** of its controller going quiet: unplugged, out of range or asleep.
 - Every stop is sent **twice**, and a held movement is re-sent every **500 ms**, so a dropped UDP packet can't leave a camera turning.
-- Quitting stops every camera before the app exits.
+- Quitting stops every camera before the app exits, and so does the Mac going to sleep.
+- A hardware panel that has said nothing for **10 s** while moving a camera has its camera stopped.
+- Everything is written to a log (`~/Library/Application Support/Levande PTZ/logs`); **Settings › Support and backup** saves an error report (logs, settings without passwords, every camera's state) and exports, imports and restores the settings, which are backed up daily (14 days kept). A settings file that can't be read is set aside and the newest backup loaded.
 
 ---
 

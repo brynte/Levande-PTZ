@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="sv">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="theme-color" content="#15171a" />
+		<title>Levande PTZ</title>
+		<style>
+			:root {
+				--bg: #15171a;
+				--panel: #1d2024;
+				--line: #32373d;
+				--text: #e7e9ec;
+				--muted: #8b939c;
+				--accent: #4f9dff;
+				--good: #3fbf7f;
+				--bad: #e5534b;
+				--warn: #e0a83a;
+			}
+			* {
+				box-sizing: border-box;
+				-webkit-tap-highlight-color: transparent;
+			}
+			body {
+				margin: 0;
+				background: var(--bg);
+				color: var(--text);
+				font:
+					15px -apple-system,
+					system-ui,
+					sans-serif;
+				user-select: none;
+				-webkit-user-select: none;
+				touch-action: manipulation;
+			}
+			header {
+				display: flex;
+				gap: 8px;
+				align-items: center;
+				padding: 10px 12px;
+				border-bottom: 1px solid var(--line);
+				position: sticky;
+				top: 0;
+				background: var(--bg);
+				z-index: 2;
+			}
+			header strong {
+				flex: 1;
+			}
+			#connection {
+				font-size: 12px;
+				color: var(--muted);
+			}
+			#connection.bad {
+				color: var(--bad);
+			}
+			.cameras {
+				display: flex;
+				gap: 6px;
+				overflow-x: auto;
+				padding: 10px 12px;
+			}
+			.cameras button {
+				flex: none;
+			}
+			button {
+				background: var(--panel);
+				color: var(--text);
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				padding: 10px 14px;
+				font: inherit;
+			}
+			button.on {
+				border-color: var(--accent);
+				background: #22344d;
+			}
+			button.live {
+				box-shadow: inset 0 0 0 2px var(--bad);
+			}
+			button:disabled {
+				opacity: 0.4;
+			}
+			main {
+				padding: 0 12px 24px;
+			}
+			.status {
+				display: flex;
+				gap: 8px;
+				align-items: center;
+				margin: 4px 0 10px;
+				min-height: 24px;
+			}
+			.badge {
+				font-size: 12px;
+				padding: 2px 8px;
+				border-radius: 10px;
+				border: 1px solid var(--line);
+				color: var(--muted);
+			}
+			.badge.live {
+				background: var(--bad);
+				color: #fff;
+				border-color: var(--bad);
+			}
+			.badge.locked {
+				border-color: var(--warn);
+				color: var(--warn);
+			}
+			.picture {
+				width: 100%;
+				aspect-ratio: 16 / 9;
+				background: #000;
+				border-radius: 8px;
+				overflow: hidden;
+				display: grid;
+				place-items: center;
+				color: var(--muted);
+				font-size: 13px;
+				margin-bottom: 10px;
+			}
+			.picture img {
+				width: 100%;
+				height: 100%;
+				object-fit: contain;
+			}
+			.drive {
+				display: grid;
+				grid-template-columns: 1fr 72px;
+				gap: 10px;
+			}
+			.pad {
+				position: relative;
+				aspect-ratio: 1;
+				border-radius: 50%;
+				background: radial-gradient(circle, #23272c 0%, #1a1d21 70%);
+				border: 1px solid var(--line);
+				touch-action: none;
+			}
+			.knob {
+				position: absolute;
+				width: 64px;
+				height: 64px;
+				left: calc(50% - 32px);
+				top: calc(50% - 32px);
+				border-radius: 50%;
+				background: var(--accent);
+				opacity: 0.85;
+				pointer-events: none;
+			}
+			.rocker {
+				display: grid;
+				grid-template-rows: 1fr auto 1fr;
+				gap: 6px;
+				text-align: center;
+			}
+			.rocker button {
+				touch-action: none;
+			}
+			.rocker span {
+				color: var(--muted);
+				font-size: 12px;
+			}
+			h2 {
+				font-size: 13px;
+				text-transform: uppercase;
+				letter-spacing: 0.05em;
+				color: var(--muted);
+				margin: 18px 0 8px;
+			}
+			.presets {
+				display: grid;
+				grid-template-columns: repeat(4, 1fr);
+				gap: 6px;
+			}
+			.presets button {
+				aspect-ratio: 16 / 9;
+				padding: 0;
+				background-size: cover;
+				background-position: center;
+				font-weight: 600;
+				text-shadow: 0 1px 3px #000;
+			}
+			.row {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				align-items: center;
+			}
+			label {
+				display: flex;
+				gap: 8px;
+				align-items: center;
+				color: var(--muted);
+			}
+			input[type='range'] {
+				flex: 1;
+			}
+			#notice {
+				position: fixed;
+				left: 12px;
+				right: 12px;
+				bottom: 16px;
+				background: var(--warn);
+				color: #000;
+				padding: 10px 14px;
+				border-radius: 8px;
+				opacity: 0;
+				transition: opacity 0.2s;
+				pointer-events: none;
+			}
+			#notice.shown {
+				opacity: 1;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<strong>Levande PTZ</strong>
+			<span id="connection">Ansluter…</span>
+		</header>
+		<div id="cameras" class="cameras"></div>
+		<main>
+			<div class="status">
+				<span id="camera-badges"></span>
+				<span style="flex: 1"></span>
+				<button id="lock">Lås</button>
+			</div>
+			<div class="picture" id="picture"><span>Ingen bild</span></div>
+			<div class="drive">
+				<div class="pad" id="pad"><div class="knob" id="knob"></div></div>
+				<div class="rocker">
+					<button data-zoom="1">Tele</button>
+					<span>Zoom</span>
+					<button data-zoom="-1">Vid</button>
+				</div>
+			</div>
+			<div class="row" style="margin-top: 10px">
+				<label>Fart <input id="speed" type="range" min="10" max="100" step="5" value="60" /></label>
+			</div>
+			<h2>Presets</h2>
+			<div class="presets" id="presets"></div>
+			<div class="row" style="margin-top: 8px">
+				<label><input type="checkbox" id="store" /> Spara preset</label>
+				<button id="home">Home</button>
+				<button id="af">One-push AF</button>
+			</div>
+			<h2>Scener</h2>
+			<div class="row" id="scenes"></div>
+		</main>
+		<div id="notice"></div>
+		<script type="module" src="remote.js"></script>
+	</body>
+</html>

@@ -105,6 +105,35 @@ export function sanitiseVideo(raw: Partial<VideoSettings> | undefined): VideoSet
 	}
 }
 
+/** What happens to a camera while it is on program (live), by ATEM tally */
+export interface OnAirSettings {
+	/** Top speed while live, as a percentage of the usual; 100 = no change */
+	speed: number
+	/** The live camera can't be moved or recalled at all */
+	lock: boolean
+	/** Presets and Home can't be recalled on the live camera; small moves still can */
+	protectPresets: boolean
+}
+
+export const DEFAULT_ON_AIR: OnAirSettings = { speed: 100, lock: false, protectPresets: false }
+
+/** Several cameras to presets at once */
+export interface Scene {
+	id: string
+	name: string
+	/** 0-based preset by camera id */
+	presets: Record<string, number>
+}
+
+/** How the window looks and acts */
+export interface UiSettings {
+	language: 'sv' | 'en'
+	/** What a click in the multiview picks the camera for: '' the window, else a controller id */
+	multiviewTarget: string
+}
+
+export const DEFAULT_UI: UiSettings = { language: 'sv', multiviewTarget: '' }
+
 /** A controller's stick assignments as the user saved them under a name */
 export interface SavedLayout {
 	id: string
@@ -130,6 +159,13 @@ export interface Settings {
 	controllers: ControllerSettings[]
 	/** Stick assignments saved by the user, with their tuning, for any controller of the same kind */
 	savedLayouts: SavedLayout[]
+	onAir: OnAirSettings
+	/** Cameras locked by hand: nothing moves them until unlocked */
+	locked: string[]
+	scenes: Scene[]
+	/** A picture URL per camera id, for preset images and the multiview; missing = worked out from the protocol */
+	pictures: Record<string, string>
+	ui: UiSettings
 	/**
 	 * Stick assignments from before controllers were set up one by one. The first DJI controller
 	 * to connect takes them over.
@@ -235,13 +271,22 @@ export function sanitiseMapping(m: unknown): Mapping {
 	return out
 }
 
-function sanitiseButtonAction(a: Partial<ButtonAction> | undefined, cameraIds: Set<string>): ButtonAction {
+function sanitiseButtonAction(
+	a: Partial<ButtonAction> | undefined,
+	cameraIds: Set<string>,
+	sceneIds: Set<string>,
+): ButtonAction {
 	switch (a?.type) {
 		case 'nextCamera':
 		case 'previousCamera':
 		case 'home':
 		case 'onePushFocus':
+		case 'toggleLock':
 			return { type: a.type }
+		case 'scene': {
+			const sceneId = (a as { sceneId?: unknown }).sceneId
+			return typeof sceneId === 'string' && sceneIds.has(sceneId) ? { type: 'scene', sceneId } : { type: 'none' }
+		}
 		case 'selectCamera': {
 			const cameraId = (a as { cameraId?: unknown }).cameraId
 			return typeof cameraId === 'string' && cameraIds.has(cameraId)
@@ -275,12 +320,16 @@ const CONTROLLER_NAMES: Record<ControllerKind, string> = {
 	spacemouse: 'SpaceMouse',
 }
 
-function sanitiseController(c: Partial<ControllerSettings>, cameraIds: Set<string>): ControllerSettings | undefined {
+function sanitiseController(
+	c: Partial<ControllerSettings>,
+	cameraIds: Set<string>,
+	sceneIds: Set<string>,
+): ControllerSettings | undefined {
 	const kind = c.kind
 	if (typeof c.id !== 'string' || !kind || !Object.hasOwn(CONTROLLER_NAMES, kind)) return undefined
 	const buttons: ButtonMapping = {}
 	for (const [button, action] of Object.entries(c.buttons ?? {}))
-		buttons[button] = sanitiseButtonAction(action, cameraIds)
+		buttons[button] = sanitiseButtonAction(action, cameraIds, sceneIds)
 	return {
 		id: c.id,
 		kind,
@@ -349,11 +398,54 @@ function sanitiseSavedLayouts(raw: unknown): SavedLayout[] {
 		.filter((l) => Object.keys(l.axes).length > 0)
 }
 
+function sanitiseOnAir(raw: Partial<OnAirSettings> | undefined): OnAirSettings {
+	return {
+		speed: Math.round(num(raw?.speed, DEFAULT_ON_AIR.speed, 10, 100)),
+		lock: raw?.lock === true,
+		protectPresets: raw?.protectPresets === true,
+	}
+}
+
+function sanitiseScenes(raw: unknown, cameraIds: Set<string>): Scene[] {
+	if (!Array.isArray(raw)) return []
+	const seen = new Set<string>()
+	const out: Scene[] = []
+	for (const s of raw as Partial<Scene>[]) {
+		if (!s || typeof s !== 'object') continue
+		const id = str(s.id, randomUUID())
+		if (seen.has(id)) continue
+		seen.add(id)
+		const presets: Record<string, number> = {}
+		for (const [cameraId, preset] of Object.entries(s.presets ?? {}))
+			if (cameraIds.has(cameraId) && Number.isInteger(preset) && preset >= 0 && preset <= 255)
+				presets[cameraId] = preset
+		out.push({ id, name: str(s.name, 'Scene').trim().slice(0, 60) || 'Scene', presets })
+	}
+	return out
+}
+
+function sanitisePictures(raw: unknown, cameraIds: Set<string>): Record<string, string> {
+	const out: Record<string, string> = {}
+	for (const [cameraId, url] of Object.entries((raw ?? {}) as Record<string, unknown>))
+		if (cameraIds.has(cameraId) && typeof url === 'string' && /^https?:\/\//.test(url.trim()))
+			out[cameraId] = url.trim()
+	return out
+}
+
+function sanitiseUi(raw: Partial<UiSettings> | undefined): UiSettings {
+	return {
+		language: raw?.language === 'en' ? 'en' : 'sv',
+		multiviewTarget: str(raw?.multiviewTarget, ''),
+	}
+}
+
 export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown }): Settings {
 	const cameras = Array.isArray(raw.cameras) ? raw.cameras.map(sanitiseCamera) : []
 	const cameraIds = new Set(cameras.map((c) => c.id))
+	const scenes = sanitiseScenes(raw.scenes, cameraIds)
+	const sceneIds = new Set(scenes.map((s) => s.id))
 	const controllers = (Array.isArray(raw.controllers) ? raw.controllers : [])
-		.map((c) => sanitiseController(c, cameraIds))
+		.map((c) => sanitiseController(c, cameraIds, sceneIds))
 		.filter((c): c is ControllerSettings => c !== undefined)
 
 	const api = (raw.api ?? {}) as Partial<ApiSettings>
@@ -370,6 +462,11 @@ export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown })
 		activeCameraId: raw.activeCameraId && cameraIds.has(raw.activeCameraId) ? raw.activeCameraId : cameras[0]?.id,
 		controllers,
 		savedLayouts: sanitiseSavedLayouts(raw.savedLayouts),
+		onAir: sanitiseOnAir(raw.onAir),
+		locked: [...new Set(Array.isArray(raw.locked) ? raw.locked.filter((id) => cameraIds.has(id)) : [])],
+		scenes,
+		pictures: sanitisePictures(raw.pictures, cameraIds),
+		ui: sanitiseUi(raw.ui),
 		legacyDjiMapping: raw.legacyDjiMapping ? sanitiseMapping(raw.legacyDjiMapping) : migrateLegacyMapping(raw.mapping),
 	}
 }

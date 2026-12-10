@@ -19,7 +19,17 @@
 			<section>
 				<h2>Cameras</h2>
 				<ul id="camera-list" class="nav-list"></ul>
-				<button id="add-camera" class="button secondary small">Add camera</button>
+				<div class="button-row tight">
+					<button id="add-camera" class="button secondary small">Add camera</button>
+					<button id="open-discovery" class="button secondary small">Find cameras</button>
+				</div>
+				<button id="open-multiview" class="button secondary small wide">Multiview</button>
+			</section>
+
+			<section>
+				<h2>Scenes</h2>
+				<ul id="scene-list" class="scene-list"></ul>
+				<button id="open-scenes" class="button secondary small">Edit scenes</button>
 			</section>
 
 			<section>
@@ -47,8 +57,10 @@
 					<div class="panel-head">
 						<h1 id="camera-name"></h1>
 						<span id="camera-status" class="pill"></span>
+						<span id="camera-live" class="pill live-pill" hidden>Live</span>
 						<div class="spacer"></div>
 						<span id="camera-drivers" class="muted"></span>
+						<button id="camera-lock" class="button secondary small lock-button">Lock</button>
 						<button id="open-visca" class="button secondary small" hidden>All VISCA functions…</button>
 					</div>
 
@@ -88,6 +100,45 @@
 							<button type="button" data-motion="focus" data-sign="1">Far</button>
 							<span class="motion-label">Focus</span>
 							<button type="button" data-motion="focus" data-sign="-1">Near</button>
+						</div>
+					</div>
+
+					<div class="exposure-head">
+						<h3>Exposure and colour</h3>
+						<span id="exposure-detail" class="muted"></span>
+					</div>
+					<div id="exposure" class="exposure">
+						<div class="exposure-row">
+							<span class="exposure-label">Iris</span>
+							<button type="button" class="button secondary small" data-exposure="iris-close">Close</button>
+							<button type="button" class="button secondary small" data-exposure="iris-open">Open</button>
+							<button type="button" class="button secondary small" data-exposure="auto-iris-on">Auto</button>
+							<button type="button" class="button secondary small" data-exposure="auto-iris-off">Manual</button>
+						</div>
+						<div class="exposure-row" data-visca-only>
+							<span class="exposure-label">Gain</span>
+							<button type="button" class="button secondary small" data-exposure="gain-down">−</button>
+							<button type="button" class="button secondary small" data-exposure="gain-up">+</button>
+						</div>
+						<div class="exposure-row" data-visca-only>
+							<span class="exposure-label">Shutter</span>
+							<button type="button" class="button secondary small" data-exposure="shutter-down">Slower</button>
+							<button type="button" class="button secondary small" data-exposure="shutter-up">Faster</button>
+						</div>
+						<div class="exposure-row" data-visca-only>
+							<span class="exposure-label">Exposure</span>
+							<button type="button" class="button secondary small" data-exposure="ae-auto">Full auto</button>
+							<button type="button" class="button secondary small" data-exposure="ae-iris">Iris priority</button>
+							<button type="button" class="button secondary small" data-exposure="ae-shutter">Shutter priority</button>
+							<button type="button" class="button secondary small" data-exposure="ae-manual">Manual</button>
+						</div>
+						<div class="exposure-row" data-visca-only>
+							<span class="exposure-label">White balance</span>
+							<button type="button" class="button secondary small" data-exposure="wb-auto">Auto</button>
+							<button type="button" class="button secondary small" data-exposure="wb-indoor">Indoor 3200 K</button>
+							<button type="button" class="button secondary small" data-exposure="wb-outdoor">Outdoor 5600 K</button>
+							<button type="button" class="button secondary small" data-exposure="wb-onepush">One push</button>
+							<button type="button" class="button secondary small" data-exposure="wb-trigger">Set white now</button>
 						</div>
 					</div>
 				</section>
@@ -167,6 +218,15 @@
 							<button type="button" id="remove-camera" class="button danger">Remove</button>
 						</div>
 					</form>
+					<form id="picture-form" class="form-grid picture-form">
+						<label
+							>Picture address <input id="picture-url" placeholder="Worked out from the protocol" autocomplete="off"
+						/></label>
+						<p id="picture-hint" class="hint">
+							A JPEG still from the camera, for preset images and the multiview. Left empty, Levande PTZ asks where the
+							camera's protocol keeps one; without one it takes the capture card while it shows this camera.
+						</p>
+					</form>
 				</section>
 
 				<section class="panel" id="camera-tally-panel">
@@ -200,6 +260,10 @@
 						<span id="camera-panel-busy" class="muted"></span>
 					</div>
 					<p id="camera-panel-detail" class="muted"></p>
+					<details id="camera-panel-help" class="panel-help" hidden>
+						<summary>How to set up the controller</summary>
+						<div id="camera-panel-help-body"></div>
+					</details>
 					<pre id="camera-panel-log" class="panel-log" hidden></pre>
 				</section>
 			</div>
@@ -309,6 +373,12 @@
 						</div>
 					</form>
 					<p id="api-detail" class="muted"></p>
+					<h3>Phone and iPad</h3>
+					<p class="muted">
+						Open the address in the browser on a phone or iPad on the same network to move cameras, recall presets and
+						scenes. It needs the API on and "Allow connections from other computers".
+					</p>
+					<ul id="remote-urls" class="url-list"></ul>
 				</section>
 
 				<section class="panel">
@@ -337,6 +407,32 @@
 						<div class="form-actions">
 							<button type="submit" class="button">Save</button>
 						</div>
+					</form>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>While live</h1>
+						<span id="onair-cameras" class="muted"></span>
+					</div>
+					<p class="muted">
+						What happens to the camera on program, by the ATEM's tally. Give each camera its ATEM input under the
+						camera's Tally settings.
+					</p>
+					<form id="onair-form" class="form-grid">
+						<label class="check"
+							><input type="checkbox" name="lock" /> Lock the live camera: it can't be moved or recalled while it is on
+							program</label
+						>
+						<label class="check"
+							><input type="checkbox" name="protectPresets" /> No presets or Home on the live camera (small moves still
+							work)</label
+						>
+						<label
+							>Top speed while live
+							<input name="speed" type="range" min="10" max="100" step="5" />
+							<output id="onair-speed-value"></output>
+						</label>
 					</form>
 				</section>
 
@@ -392,6 +488,38 @@
 
 				<section class="panel">
 					<div class="panel-head">
+						<h1>Profiles</h1>
+					</div>
+					<p class="muted">
+						The whole setup for a place or a production, saved under a name: cameras, panel addresses, tally inputs,
+						scenes, picture addresses, the live settings and which camera each controller drives. Loading one replaces
+						those; the API, video and language stay.
+					</p>
+					<form id="profile-form" class="button-row">
+						<input id="profile-name" placeholder="Name, e.g. Rådman or Konserthuset" maxlength="60" />
+						<button type="submit" class="button">Save current setup</button>
+					</form>
+					<ul id="profile-list" class="profile-list"></ul>
+					<p id="profile-detail" class="muted"></p>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Language</h1>
+					</div>
+					<div class="form-grid">
+						<label
+							>Language
+							<select id="language">
+								<option value="sv">Svenska</option>
+								<option value="en">English</option>
+							</select>
+						</label>
+					</div>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
 						<h1>Support and backup</h1>
 					</div>
 					<p class="muted">
@@ -415,6 +543,94 @@
 						<button type="button" id="restore-backup" class="button secondary">Restore</button>
 					</div>
 					<p id="support-detail" class="muted"></p>
+				</section>
+			</div>
+
+			<!-- Find cameras and check the network -->
+			<div id="discovery-view" hidden>
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Find cameras</h1>
+						<div class="spacer"></div>
+						<button type="button" id="find-all" class="button">Search the networks</button>
+					</div>
+					<p class="muted">
+						Looks for cameras on every network this Mac is on: Sony's own search (the BRC-H800's IP card and newer Sony
+						cameras answer it) and ONVIF (most other makes). Add one with a click; the protocol is picked for it.
+					</p>
+					<p id="find-status" class="muted"></p>
+					<table class="found">
+						<thead>
+							<tr>
+								<th>Address</th>
+								<th>Name</th>
+								<th>Model</th>
+								<th>Protocol</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody id="found-rows"></tbody>
+					</table>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Network check</h1>
+						<div class="spacer"></div>
+						<button type="button" id="check-all" class="button secondary">Check every camera</button>
+					</div>
+					<h3>This Mac's networks</h3>
+					<ul id="mac-networks" class="url-list"></ul>
+					<h3>Cameras</h3>
+					<table class="found">
+						<thead>
+							<tr>
+								<th>Camera</th>
+								<th>Address</th>
+								<th>Reached over</th>
+								<th>Panel address</th>
+								<th>Check</th>
+							</tr>
+						</thead>
+						<tbody id="network-rows"></tbody>
+					</table>
+					<ul id="network-warnings" class="warnings"></ul>
+				</section>
+			</div>
+
+			<!-- Scenes -->
+			<div id="scenes-view" hidden>
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Scenes</h1>
+						<div class="spacer"></div>
+						<button type="button" id="add-scene" class="button">New scene</button>
+					</div>
+					<p class="muted">
+						A scene sends several cameras to their presets at once, e.g. "Speaker" or "Panel". Recall one from the list
+						on the left, a controller button or the API. Locked cameras and, when set, the live camera stay where they
+						are.
+					</p>
+					<div id="scene-editor" class="scene-editor"></div>
+				</section>
+			</div>
+
+			<!-- Multiview -->
+			<div id="multiview-view" hidden>
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Multiview</h1>
+						<div class="spacer"></div>
+						<label class="inline-field"
+							>A click picks the camera for
+							<select id="multiview-target"></select>
+						</label>
+					</div>
+					<div id="multiview" class="multiview"></div>
+					<p class="hint">
+						Stills from the cameras, a few a second. A camera without a picture of its own shows the capture card while
+						it is on it. Red frame: live. Click a camera to pick it.
+					</p>
 				</section>
 			</div>
 
