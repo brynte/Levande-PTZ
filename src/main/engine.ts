@@ -180,6 +180,16 @@ export class Engine extends EventEmitter<EngineEvents> {
 		this.#drive()
 	}
 
+	/**
+	 * Stop every camera now: every controller counts as let go until it reports again, and every
+	 * outside movement ends. For the Mac going to sleep, when nothing could send the stops later.
+	 */
+	stopEverything(): void {
+		for (const id of this.#controllers.keys()) this.#onLost(id)
+		this.#external.clear()
+		this.#drive()
+	}
+
 	/** Point a controller at the next or previous camera */
 	stepControllerCamera(controllerId: string, step: 1 | -1): void {
 		const settings = this.#store.get()

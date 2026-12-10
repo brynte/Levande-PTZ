@@ -92,6 +92,19 @@
 					</div>
 				</section>
 
+				<section class="panel" id="diagnosis-panel">
+					<div class="panel-head">
+						<h2>Connection</h2>
+						<div class="spacer"></div>
+						<button type="button" id="diagnose" class="button secondary small">Check connection</button>
+					</div>
+					<p id="diagnosis-summary" class="diagnosis-summary muted">
+						Checks the network, macOS's permission, the port and whether the camera answers.
+					</p>
+					<ul id="diagnosis-checks" class="diagnosis-checks"></ul>
+					<button type="button" id="open-local-network" class="button" hidden>Open Local Network settings</button>
+				</section>
+
 				<section class="panel">
 					<h2>Camera settings</h2>
 					<form id="camera-form" class="form-grid">
@@ -375,6 +388,33 @@
 					</form>
 					<p id="video-detail" class="muted"></p>
 					<ul id="video-urls" class="url-list"></ul>
+				</section>
+
+				<section class="panel">
+					<div class="panel-head">
+						<h1>Support and backup</h1>
+					</div>
+					<p class="muted">
+						Everything Levande PTZ does is written to a log. An error report packs the logs, the settings (without
+						passwords) and the state of every camera into one file to send on. The settings are backed up every day; the
+						last 14 days are kept.
+					</p>
+					<div class="button-row">
+						<button type="button" id="save-report" class="button">Save error report…</button>
+						<button type="button" id="open-logs" class="button secondary">Open the logs folder</button>
+					</div>
+					<div class="button-row">
+						<button type="button" id="export-settings" class="button secondary">Export settings…</button>
+						<button type="button" id="import-settings" class="button secondary">Import settings…</button>
+					</div>
+					<div class="button-row">
+						<label class="inline-field"
+							>Backup
+							<select id="backup-list"></select>
+						</label>
+						<button type="button" id="restore-backup" class="button secondary">Restore</button>
+					</div>
+					<p id="support-detail" class="muted"></p>
 				</section>
 			</div>
 

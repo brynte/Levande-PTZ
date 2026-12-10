@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -374,13 +374,45 @@ export function sanitiseSettings(raw: Partial<Settings> & { mapping?: unknown })
 	}
 }
 
+/** How many daily copies of the settings are kept in the backups folder */
+const BACKUPS_KEPT = 14
+
+/** The backup file for a day: settings-2026-12-10.json */
+export function backupName(day: Date): string {
+	const pad = (n: number) => String(n).padStart(2, '0')
+	return `settings-${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}.json`
+}
+
+/** Read settings from a file someone picked; throws a readable error when it is not settings */
+export function parseSettingsFile(text: string): Settings {
+	let raw: unknown
+	try {
+		raw = JSON.parse(text)
+	} catch {
+		throw new Error('The file is not a Levande PTZ settings file (not JSON)')
+	}
+	if (!raw || typeof raw !== 'object' || !Array.isArray((raw as Settings).cameras))
+		throw new Error('The file is not a Levande PTZ settings file (no cameras)')
+	return sanitiseSettings(raw as Partial<Settings>)
+}
+
 export class SettingsStore {
 	readonly #file: string
+	readonly #backups: string
 	#settings: Settings
+	/** Set when settings.json could not be read and something else was used */
+	readonly recovered: string | undefined
 
 	constructor(directory: string) {
 		this.#file = path.join(directory, 'settings.json')
-		this.#settings = this.#load()
+		this.#backups = path.join(directory, 'backups')
+		const { settings, recovered } = this.#load()
+		this.#settings = settings
+		this.recovered = recovered
+	}
+
+	get backupDirectory(): string {
+		return this.#backups
 	}
 
 	get(): Settings {
@@ -395,11 +427,48 @@ export class SettingsStore {
 		return this.get()
 	}
 
-	#load(): Settings {
+	/** Replace everything, e.g. from an imported file; what was there is backed up first */
+	replace(settings: Settings): Settings {
+		this.#backup(true)
+		return this.update((s) => Object.assign(s, structuredClone(settings)))
+	}
+
+	/** The backups, newest first */
+	backups(): string[] {
 		try {
-			return sanitiseSettings(JSON.parse(readFileSync(this.#file, 'utf8')))
+			return readdirSync(this.#backups)
+				.filter((f) => /^settings-.*\.json$/.test(f))
+				.sort()
+				.reverse()
+				.map((f) => path.join(this.#backups, f))
 		} catch {
-			return sanitiseSettings({})
+			return []
+		}
+	}
+
+	#load(): { settings: Settings; recovered?: string } {
+		if (!existsSync(this.#file)) return { settings: sanitiseSettings({}) }
+		try {
+			return { settings: sanitiseSettings(JSON.parse(readFileSync(this.#file, 'utf8'))) }
+		} catch (error) {
+			// Never overwrite a file we couldn't read: keep it aside, then take the newest backup
+			const aside = `${this.#file}.broken-${Date.now()}`
+			try {
+				renameSync(this.#file, aside)
+			} catch {
+				// Leave it where it is
+			}
+			console.error(`settings.json could not be read (${(error as Error).message}); kept as ${path.basename(aside)}`)
+			for (const backup of this.backups()) {
+				try {
+					const settings = sanitiseSettings(JSON.parse(readFileSync(backup, 'utf8')))
+					console.warn(`Settings restored from ${path.basename(backup)}`)
+					return { settings, recovered: path.basename(backup) }
+				} catch {
+					// Try an older one
+				}
+			}
+			return { settings: sanitiseSettings({}), recovered: 'none' }
 		}
 	}
 
@@ -409,5 +478,22 @@ export class SettingsStore {
 		const temp = `${this.#file}.tmp`
 		writeFileSync(temp, JSON.stringify(this.#settings, null, '\t'))
 		renameSync(temp, this.#file)
+		this.#backup(false)
+	}
+
+	/** One copy a day (or a timestamped one when `now`), the oldest beyond BACKUPS_KEPT removed */
+	#backup(now: boolean): void {
+		try {
+			mkdirSync(this.#backups, { recursive: true })
+			const day = backupName(new Date())
+			const name = now ? day.replace('.json', `-${Date.now()}.json`) : day
+			const target = path.join(this.#backups, name)
+			if (!now && existsSync(target)) return
+			// What is in use now, also when settings.json itself was unreadable and set aside
+			writeFileSync(target, JSON.stringify(this.#settings, null, '\t'))
+			for (const old of this.backups().slice(BACKUPS_KEPT)) rmSync(old, { force: true })
+		} catch (error) {
+			console.warn('Settings backup failed:', (error as Error).message)
+		}
 	}
 }

@@ -734,3 +734,50 @@ code {
 	align-items: center;
 	margin-top: 8px;
 }
+
+/* --- Connection check, support ------------------------------------------------- */
+
+.diagnosis-summary {
+	margin: 6px 0 10px;
+}
+.diagnosis-summary.bad,
+p.bad {
+	color: var(--bad);
+}
+.diagnosis-summary.good {
+	color: var(--good);
+}
+.diagnosis-checks {
+	list-style: none;
+	margin: 0 0 10px;
+	padding: 0;
+	display: grid;
+	gap: 4px;
+}
+.diagnosis-checks .check {
+	display: grid;
+	grid-template-columns: 18px 170px 1fr;
+	gap: 8px;
+	align-items: baseline;
+	font-size: 13px;
+}
+.diagnosis-checks .mark {
+	font-weight: 700;
+	text-align: center;
+}
+.diagnosis-checks .ok .mark {
+	color: var(--good);
+}
+.diagnosis-checks .warn .mark {
+	color: var(--warn);
+}
+.diagnosis-checks .fail .mark {
+	color: var(--bad);
+}
+.button-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	margin: 8px 0;
+}

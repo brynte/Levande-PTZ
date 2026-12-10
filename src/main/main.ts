@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron'
 import { execFile } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { SerialPort } from 'serialport'
 import { Engine, type CameraAction, type MotionFraction } from './engine.js'
-import { SettingsStore, newCamera, type Settings } from './settings.js'
+import { SettingsStore, newCamera, parseSettingsFile, type Settings } from './settings.js'
+import { startLogFile } from './support/logfile.js'
+import { diagnose, LOCAL_NETWORK_SETTINGS } from './support/diagnose.js'
+import { writeReport } from './support/report.js'
 import { LIMIT_RANGES, PROFILES, type CameraConfig } from './visca/camera.js'
 import { DEFAULT_PORTS, KINDS } from './visca/transports.js'
 import {
@@ -39,6 +43,8 @@ import { VIDEO_RATES, VIDEO_SIZES } from './settings.js'
 // Lets a test run use its own settings instead of the real ones
 const userData = process.env.LEVANDE_PTZ_USER_DATA ?? process.env.PTZ_PILOT_USER_DATA
 if (userData) app.setPath('userData', userData)
+const LOG_DIRECTORY = path.join(app.getPath('userData'), 'logs')
+startLogFile(LOG_DIRECTORY, app.getVersion())
 
 // A second copy would fight the first over the controllers and port 52381
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -46,6 +52,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
 const execFileAsync = promisify(execFile)
 
 let engine: Engine | undefined
+let store: SettingsStore | undefined
 let api: ApiServer | undefined
 let video: VideoService | undefined
 /** Tally from an ATEM switcher */
@@ -561,6 +568,110 @@ function registerIpc(e: Engine, gamepads: GamepadSource, apiServer: ApiServer, v
 	})
 }
 
+/** What an error report says about the computer, its networks and the cameras */
+function aboutText(e: Engine): string {
+	const lines = [
+		`Levande PTZ ${app.getVersion()}`,
+		`macOS ${os.release()} ${process.arch}, Electron ${process.versions.electron}`,
+		`Written ${new Date().toString()}`,
+		'',
+		'Networks:',
+		...listNetworks().map((n) => `  ${n.id} ${n.name} ${n.address}/${n.netmask}`),
+		'',
+		'Cameras:',
+		...e.settings.cameras.map((c) => {
+			const s = e.state.cameras[c.id]
+			const reply = s?.lastReplyAt ? `${Math.round((Date.now() - s.lastReplyAt) / 1000)} s ago` : 'never'
+			return `  ${c.name}: ${c.kind} ${c.host || c.serialPath} port ${c.port}, connected ${s?.connected}, last answer ${reply}${s?.error ? `, error ${s.error}` : ''}`
+		}),
+		'',
+		'Controllers:',
+		...Object.values(e.state.controllers).map((c) => `  ${c.info.name} (${c.info.kind}) live ${c.live}`),
+		'',
+		'Panels:',
+		...(panelServer?.status.log.slice(-50) ?? []).map((l) => `  ${l}`),
+	]
+	return lines.join('\n') + '\n'
+}
+
+/** Diagnosis, error reports, logs, settings backup, export and import */
+function registerSupportIpc(e: Engine, settingsStore: SettingsStore): void {
+	ipcMain.handle('support:diagnose', async (_event, cameraId: string) => {
+		const camera = e.settings.cameras.find((c) => c.id === cameraId)
+		if (!camera) return undefined
+		return diagnose({ camera, status: e.state.cameras[cameraId] })
+	})
+	ipcMain.handle('support:openLocalNetwork', () => shell.openExternal(LOCAL_NETWORK_SETTINGS))
+	ipcMain.handle('support:openLogs', () => shell.openPath(LOG_DIRECTORY))
+	ipcMain.handle('support:report', async () => {
+		const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
+		const options = {
+			title: 'Save error report',
+			defaultPath: path.join(app.getPath('desktop'), `Levande PTZ report ${stamp}.zip`),
+			filters: [{ name: 'Zip', extensions: ['zip'] }],
+		}
+		const { canceled, filePath } = window
+			? await dialog.showSaveDialog(window, options)
+			: await dialog.showSaveDialog(options)
+		if (canceled || !filePath) return {}
+		try {
+			await writeReport({ target: filePath, logDirectory: LOG_DIRECTORY, settings: e.settings, about: aboutText(e) })
+			shell.showItemInFolder(filePath)
+			return { path: filePath }
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
+	ipcMain.handle('settings:export', async () => {
+		const options = {
+			title: 'Export settings',
+			defaultPath: path.join(app.getPath('documents'), 'Levande PTZ settings.json'),
+			filters: [{ name: 'Settings', extensions: ['json'] }],
+		}
+		const { canceled, filePath } = window
+			? await dialog.showSaveDialog(window, options)
+			: await dialog.showSaveDialog(options)
+		if (canceled || !filePath) return {}
+		writeFileSync(filePath, JSON.stringify(e.settings, null, '\t'))
+		return { path: filePath }
+	})
+	ipcMain.handle('settings:import', async (_event, from?: string) => {
+		let file = from
+		if (!file) {
+			const options: Electron.OpenDialogOptions = {
+				title: 'Import settings',
+				defaultPath: from ?? app.getPath('documents'),
+				filters: [{ name: 'Settings', extensions: ['json'] }],
+				properties: ['openFile'],
+			}
+			const { canceled, filePaths } = window
+				? await dialog.showOpenDialog(window, options)
+				: await dialog.showOpenDialog(options)
+			if (canceled || !filePaths[0]) return {}
+			file = filePaths[0]
+		}
+		try {
+			const next = parseSettingsFile(readFileSync(file, 'utf8'))
+			e.updateSettings((s) => Object.assign(s, next))
+			return { path: file }
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
+	ipcMain.handle('settings:backups', () => settingsStore.backups().map((f) => path.basename(f)))
+	ipcMain.handle('settings:restore', (_event, name: string) => {
+		const file = settingsStore.backups().find((f) => path.basename(f) === name)
+		if (!file) return { error: 'No such backup' }
+		try {
+			const next = parseSettingsFile(readFileSync(file, 'utf8'))
+			e.updateSettings((s) => Object.assign(s, next))
+			return { path: file }
+		} catch (err) {
+			return { error: (err as Error).message }
+		}
+	})
+}
+
 app.on('second-instance', () => showWindow())
 
 // Being asked to terminate (logout, shutdown, `kill`) should stop the cameras just like Quit does
@@ -576,10 +687,17 @@ app.whenReady().then(() => {
 	// Pads handled over HID also appear to the Gamepad API; drive them from HID only
 	gamepads.setClaimCheck((vendorId, productId) => hid.claims(vendorId, productId))
 
-	engine = new Engine(new SettingsStore(app.getPath('userData')), [new DjiSource(), hid, gamepads])
+	store = new SettingsStore(app.getPath('userData'))
+	engine = new Engine(store, [new DjiSource(), hid, gamepads])
 	api = new ApiServer(engine, app.getVersion())
 	video = new VideoService()
 	registerIpc(engine, gamepads, api, video)
+	registerSupportIpc(engine, store)
+	// Asleep, nothing could send a stop: stop every camera on the way down
+	powerMonitor.on('suspend', () => {
+		console.warn('The Mac is going to sleep: stopping every camera')
+		engine?.stopEverything()
+	})
 	engine.start()
 	api.start()
 	void video.apply(engine.settings.video)
@@ -609,6 +727,16 @@ app.whenReady().then(() => {
 	})
 	tray.update(engine.settings, engine.state)
 	createWindow()
+	const recovered = store.recovered
+	if (recovered)
+		void dialog.showMessageBox({
+			type: 'warning',
+			message: 'The settings file could not be read',
+			detail:
+				recovered === 'none'
+					? 'Levande PTZ starts with empty settings. The unreadable file is kept beside it as settings.json.broken-….'
+					: `Levande PTZ took the settings from the backup ${recovered}. The unreadable file is kept beside it.`,
+		})
 
 	app.on('activate', () => showWindow())
 })

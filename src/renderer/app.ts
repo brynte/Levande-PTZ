@@ -11,6 +11,7 @@ import type { AtemStatus } from '../main/tally/atem.js'
 import type { PanelPick, PanelStatus } from '../main/panels/server.js'
 import type { NetworkInfo, NetworkStatus } from '../main/network.js'
 import type { FoundCamera } from '../main/onvif/discovery.js'
+import { renderDiagnosis, setupSupport } from './support.js'
 
 declare global {
 	interface Window {
@@ -400,6 +401,7 @@ function renderCameraView(): void {
 	$('#camera-name').textContent = camera.name
 	const { tone, label } = cameraTone(camera.id)
 	setPill($('#camera-status'), tone, label)
+	renderDiagnosis(camera.id, tone === 'good')
 
 	const drivers = settings.controllers.filter((c) => c.cameraId === camera.id && state.controllers[c.id])
 	$('#camera-drivers').textContent = drivers.length ? `Driven by ${drivers.map((c) => c.name).join(', ')}` : ''
@@ -1377,6 +1379,7 @@ async function main(): Promise<void> {
 	setupSettingsView()
 	setupVideoForm()
 	setupActions()
+	setupSupport(() => settings.activeCameraId)
 	setupMoveControls()
 	renderPresets()
 	renderAll()

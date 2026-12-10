@@ -1,7 +1,39 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
+/** Channels reached through `call`, for the newer features */
+const CALLS = [
+	'support:diagnose',
+	'support:openLocalNetwork',
+	'support:openLogs',
+	'support:report',
+	'settings:export',
+	'settings:import',
+	'settings:backups',
+	'settings:restore',
+	'onair:save',
+	'camera:lock',
+	'scene:save',
+	'scene:remove',
+	'scene:recall',
+	'preset:images',
+	'snapshot:get',
+	'discover:all',
+	'profile:save',
+	'profile:load',
+	'profile:remove',
+	'network:check',
+	'ui:save',
+	'remote:url',
+] as const
+export type Call = (typeof CALLS)[number]
+
 /** The only surface the renderer gets onto the main process */
 const api = {
+	call: (channel: Call, ...args: unknown[]) => {
+		if (!(CALLS as readonly string[]).includes(channel)) return Promise.reject(new Error(`Unknown call ${channel}`))
+		return ipcRenderer.invoke(channel, ...args)
+	},
+
 	init: () => ipcRenderer.invoke('init'),
 
 	addCamera: (partial: unknown) => ipcRenderer.invoke('camera:add', partial),
@@ -53,7 +85,9 @@ const api = {
 			| 'camera-action'
 			| 'visca-camera'
 			| 'tally-status'
-			| 'panel-status',
+			| 'panel-status'
+			| 'notice'
+			| 'onair',
 		listener: (payload: unknown) => void,
 	) => {
 		const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload)

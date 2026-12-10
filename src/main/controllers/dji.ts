@@ -54,7 +54,10 @@ export const DJI_RC_PRO_AXES: ControlDescriptor[] = [
  * Status byte, then 3-byte slots holding a u16 LE one byte in. Centre 1024, travel ±660. Slot
  * order and directions confirmed on an RC-N1: up and right read high.
  */
-export const RC_N1_LAYOUT: ChannelLayout = { offset: 2, slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, leftWheel: 4 } }
+export const RC_N1_LAYOUT: ChannelLayout = {
+	offset: 2,
+	slots: { rightX: 0, rightY: 1, leftY: 2, leftX: 3, leftWheel: 4 },
+}
 
 /**
  * Status byte, then six 3-byte slots, each a u16 LE followed by its channel number (1-6): 19

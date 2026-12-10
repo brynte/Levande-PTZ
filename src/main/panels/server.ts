@@ -41,6 +41,12 @@ export const PANEL_HTTP_PORT = 80
 const LOG_LINES = 200
 /** How long a notification connection to a controller may take */
 const NOTIFY_TIMEOUT = 2000
+/**
+ * A camera a controller set moving is stopped when nothing at all has come from any controller for
+ * it this long: an unplugged panel can't send its stop. Panels poll their cameras all the time, so
+ * a working one is never this quiet.
+ */
+export const PANEL_SILENCE = 10_000
 
 /** What the server needs from the rest of the app */
 export interface PanelHost {
@@ -87,6 +93,8 @@ interface CameraPanel {
 	subscribers: Set<string>
 	/** Controllers seen lately, by address */
 	controllers: Set<string>
+	/** When anything last came for this camera */
+	heardAt: number
 }
 
 /** This computer's IPv4 addresses, for choosing a panel address */
@@ -106,6 +114,9 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 	readonly #log: string[] = []
 	readonly #picks = new Map<string, PanelPick>()
 	#emitTimer: ReturnType<typeof setTimeout> | undefined
+	/** Cameras a controller has moving, by camera id */
+	readonly #moving = new Set<string>()
+	#watchdog: ReturnType<typeof setInterval> | undefined
 
 	constructor(
 		private readonly host: PanelHost,
@@ -143,6 +154,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 		for (const [id, camera] of [...this.#cameras]) this.#drop(id, camera)
 		this.#stopHttp()
 		clearTimeout(this.#emitTimer)
+		clearInterval(this.#watchdog)
 	}
 
 	#add(cameraId: string, address: string): void {
@@ -154,6 +166,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 			xc: newXcState(),
 			subscribers: new Set(),
 			controllers: new Set(),
+			heardAt: Date.now(),
 		}
 		this.#cameras.set(cameraId, camera)
 		if (!localAddresses().some((a) => a.address === address) && address !== '127.0.0.1')
@@ -219,6 +232,7 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 
 	#record(camera: CameraPanel, from: string, line: string): void {
 		camera.controllers.add(from)
+		camera.heardAt = Date.now()
 		const time = new Date().toTimeString().slice(0, 8)
 		this.#log.push(`${time} ${from} → ${camera.address}: ${line}`)
 		if (this.#log.length > LOG_LINES) this.#log.splice(0, this.#log.length - LOG_LINES)
@@ -244,7 +258,31 @@ export class PanelServer extends EventEmitter<PanelEvents> {
 		if (answer.command) this.host.cameraAction(answer.command, cameraId)
 		// A move (not a stop) or a command means the controller is working this camera
 		const moving = answer.motion && Object.values(answer.motion).some((v) => v !== 0)
+		if (moving) {
+			this.#moving.add(cameraId)
+			this.#watchdog ??= setInterval(() => this.checkSilence(), 1000)
+			this.#watchdog.unref?.()
+		} else if (answer.motion) this.#moving.delete(cameraId)
 		if (moving || answer.command) this.#pick(from, protocol, cameraId)
+	}
+
+	/** Stop cameras whose controllers have gone quiet mid-move; public for tests */
+	checkSilence(now = Date.now()): void {
+		for (const cameraId of [...this.#moving]) {
+			const camera = this.#cameras.get(cameraId)
+			if (camera && now - camera.heardAt < PANEL_SILENCE) continue
+			this.#moving.delete(cameraId)
+			this.host.clearExternalMotion(`panel:${cameraId}:`)
+			if (camera) {
+				const time = new Date(now).toTimeString().slice(0, 8)
+				this.#log.push(`${time} no word from the controller for ${PANEL_SILENCE / 1000} s: camera stopped`)
+				this.#changed()
+			}
+		}
+		if (this.#moving.size === 0) {
+			clearInterval(this.#watchdog)
+			this.#watchdog = undefined
+		}
 	}
 
 	/** Remember the camera a controller drove; tell when it is another than before */
